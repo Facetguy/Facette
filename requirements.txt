@@ -1,0 +1,24 @@
+# Versions with which Facette was tested (Windows 11, Python 3.12, CUDA 12.8).
+# Install torch first, from its own index: see README.md
+accelerate==1.15.0
+diffusers==0.35.2
+einops==0.8.2
+gradio==6.17.3
+huggingface_hub==0.36.2
+hf-xet==1.8.0
+numpy==2.5.4
+omegaconf==2.4.0
+onnxruntime-gpu==1.23.2
+opencv-python==5.0.0.93
+pillow==12.3.0
+pygltflib==1.16.5
+pymeshlab==2025.7.post1
+PyYAML==6.0.3
+rembg==2.0.86
+safetensors==0.8.0
+scikit-image==0.26.0
+scipy==1.18.1
+tqdm==4.70.1
+transformers==4.57.6
+trimesh==5.2.0
+xatlas==0.0.11

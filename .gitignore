@@ -1,0 +1,17 @@
+# Jamais dans le depot : code et poids des autres, resultats, fichiers fabriques
+Hunyuan3D-2/
+venv/
+modeles/
+sorties/
+comfy_facette/input/
+comfy_facette/output/
+comfy_facette/temp/
+comfy_facette/user/
+comfy_facette/models/
+__pycache__/
+*.pyc
+*.exe
+*.safetensors
+*.pth
+*.onnx
+*.log
