@@ -22,8 +22,25 @@ using Microsoft.Win32;
 static class Programme
 {
     internal static readonly string Racine = AppDomain.CurrentDomain.BaseDirectory;
-    internal static readonly string Donnees = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Facette");
+    internal static readonly string Donnees = Path.Combine(Racine, "donnees");
     internal static readonly string Journal = Path.Combine(Donnees, "journal.txt");
+
+    static readonly bool Fr = EnFrancais();
+
+    /// Comme langue.py : FACETTE_LANGUE, puis langue.txt, sinon la langue de Windows.
+    static bool EnFrancais()
+    {
+        string fichier = Path.Combine(Racine, "langue.txt");
+        foreach (string v in new string[] { Environment.GetEnvironmentVariable("FACETTE_LANGUE"), File.Exists(fichier) ? File.ReadAllText(fichier) : null })
+        {
+            string l = (v ?? "").Trim().ToLowerInvariant();
+            if (l.StartsWith("fr")) return true;
+            if (l.StartsWith("en")) return false;
+        }
+        return System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fr";
+    }
+
+    internal static string T(string francais, string anglais) { return Fr ? francais : anglais; }
 
     [STAThread]
     static void Main(string[] args)
@@ -54,7 +71,7 @@ class Accueil : Form
     StreamWriter journal;
     Process moteur;
     volatile bool fini;
-    string etat = "Ouverture...";
+    string etat = Programme.T("Ouverture...", "Opening...");
 
     public Accueil(string script)
     {
@@ -69,7 +86,7 @@ class Accueil : Form
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         logo = Image.FromStream(Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"));
         Button annuler = new Button();
-        annuler.Text = "Annuler";
+        annuler.Text = Programme.T("Annuler", "Cancel");
         annuler.FlatStyle = FlatStyle.Flat;
         annuler.FlatAppearance.BorderSize = 0;
         annuler.ForeColor = Gris;
@@ -127,10 +144,10 @@ class Accueil : Form
                 while (!Reseau.EstFacette(adresse))
                 {
                     if (fini) return;
-                    if (moteur.HasExited) { Echec("Facette n'a pas pu s'ouvrir."); return; }
-                    if (depuis.Elapsed.TotalMinutes > 10) { Echec("Facette met trop de temps \u00e0 s'ouvrir."); return; }
-                    if (depuis.Elapsed.TotalSeconds > 45) Dit("Toujours en cours, le disque travaille...");
-                    else if (depuis.Elapsed.TotalSeconds > 3) Dit("Pr\u00e9paration, environ une minute...");
+                    if (moteur.HasExited) { Echec(Programme.T("Facette n'a pas pu s'ouvrir.", "Facette could not open.")); return; }
+                    if (depuis.Elapsed.TotalMinutes > 10) { Echec(Programme.T("Facette met trop de temps \u00e0 s'ouvrir.", "Facette is taking too long to open.")); return; }
+                    if (depuis.Elapsed.TotalSeconds > 45) Dit(Programme.T("Toujours en cours, le disque travaille...", "Still working, the disk is busy..."));
+                    else if (depuis.Elapsed.TotalSeconds > 3) Dit(Programme.T("Pr\u00e9paration, environ une minute...", "Getting ready, about a minute..."));
                     Thread.Sleep(400);
                 }
             }
@@ -138,27 +155,28 @@ class Accueil : Form
             if (grande == null)  // ni Chrome ni Edge : navigateur habituel, et cette petite fenetre sert a tout arreter
             {
                 Process.Start("explorer.exe", "\"" + adresse + "\"");
-                Dit("Ouvert dans ton navigateur. Annuler = tout arr\u00eater.");
+                Dit(Programme.T("Ouvert dans ton navigateur. Annuler = tout arr\u00eater.", "Open in your browser. Cancel = stop everything."));
                 if (moteur != null) moteur.WaitForExit(); else Thread.Sleep(3000);
                 Quitte();
             }
             Thread.Sleep(1500);
             Invoke((MethodInvoker)delegate { battement.Stop(); Hide(); });
             while (!grande.WaitForExit(1000))
-                if (!deja && moteur.HasExited) { Echec("Facette s'est arr\u00eat\u00e9e toute seule."); return; }
+                if (!deja && moteur.HasExited) { Echec(Programme.T("Facette s'est arr\u00eat\u00e9e toute seule.", "Facette stopped by itself.")); return; }
             if (!deja && Reseau.Occupe(adresse))
             {
                 DialogResult r = DialogResult.No;
                 Invoke((MethodInvoker)delegate
                 {
-                    r = MessageBox.Show("Une cr\u00e9ation est en cours. La laisser finir ?\n\nOui : elle continue sans fen\u00eatre, et le mod\u00e8le sera dans le dossier \u00ab sorties \u00bb.\nNon : tout s'arr\u00eate maintenant.",
+                    r = MessageBox.Show(Programme.T("Une cr\u00e9ation est en cours. La laisser finir ?\n\nOui : elle continue sans fen\u00eatre, et le mod\u00e8le sera dans le dossier \u00ab sorties \u00bb.\nNon : tout s'arr\u00eate maintenant.",
+                                                    "A model is being made. Let it finish?\n\nYes: it goes on without a window, and the model will be in the \"sorties\" folder.\nNo: everything stops now."),
                         "Facette", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1, MessageBoxOptions.DefaultDesktopOnly);
                 });
                 if (r == DialogResult.Yes) do Thread.Sleep(5000); while (!moteur.HasExited && Reseau.Occupe(adresse));
             }
             Quitte();
         }
-        catch (Exception e) { if (!fini) Echec("Facette n'a pas pu s'ouvrir.\n\n" + e.Message); }
+        catch (Exception e) { if (!fini) Echec(Programme.T("Facette n'a pas pu s'ouvrir.", "Facette could not open.") + "\n\n" + e.Message); }
     }
 
     void Demarre(int port)
@@ -198,8 +216,8 @@ class Accueil : Form
     {
         if (fini) return;
         Thread.Sleep(500);  // laisse arriver les dernieres lignes du moteur
-        lock (dernieres) if (dernieres.Count > 0) message += "\n\nDerniers messages :\n" + string.Join("\n", dernieres.ToArray());
-        message += "\n\nTout est \u00e9crit dans :\n" + Programme.Journal;
+        lock (dernieres) if (dernieres.Count > 0) message += Programme.T("\n\nDerniers messages :\n", "\n\nLast messages:\n") + string.Join("\n", dernieres.ToArray());
+        message += Programme.T("\n\nTout est \u00e9crit dans :\n", "\n\nEverything is written in:\n") + Programme.Journal;
         Invoke((MethodInvoker)delegate { MessageBox.Show(message, "Facette", MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1, MessageBoxOptions.DefaultDesktopOnly); });
         Quitte();
     }
