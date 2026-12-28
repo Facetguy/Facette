@@ -42,7 +42,9 @@ monde.use_nodes = True
 ciel = monde.node_tree.nodes.new("ShaderNodeTexEnvironment")
 ciel.image = bpy.data.images.load([f for f in glob.glob(bpy.utils.resource_path("LOCAL") + "/datafiles/studiolights/world/*.exr")
                                    if f.endswith("studio.exr")][0])
-monde.node_tree.links.new(ciel.outputs[0], monde.node_tree.nodes["Background"].inputs[0])
+gris = monde.node_tree.nodes.new("ShaderNodeRGBToBW")  # ce ciel est verdatre : son reflet teintait les objets brillants
+monde.node_tree.links.new(ciel.outputs[0], gris.inputs[0])
+monde.node_tree.links.new(gris.outputs[0], monde.node_tree.nodes["Background"].inputs[0])
 for nom, force, place in (("cle", 40, (-1.6, -2.2, 2.6)), ("contre", 34, (1.8, 2.4, 2.4)), ("dessous", 20, (0, 0, -3))):
     lampe = bpy.data.lights.new(nom, "AREA")
     lampe.energy, lampe.size = force * grand ** 2, 2 * grand

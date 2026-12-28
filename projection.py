@@ -40,6 +40,7 @@ from langue import tr
 RES = 1024  # taille des vues de travail
 MARGE, DOUTE = 14, 48  # derriere le bord d'un objet qui passe devant : pixels ignores, puis pixels a verifier
 AUTOUR = [(0, 0)] + [(r, 2 * math.pi * (k + r / 8) / 8) for r in (3, 6) for k in range(8)]  # pixels voisins : distance, direction
+ECART = 1.6  # plus forte correction des couleurs generees, en logarithme (a .8, un train orange restait rouge du cote cache)
 BRUIT = .03  # ajoute aux couleurs avant d'en prendre le logarithme : le noir ne devient pas infini
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 RAFT_URL = "https://download.pytorch.org/models/raft_large_C_T_SKHT_V2-ff5fadd5.pth"
@@ -856,7 +857,7 @@ def colorie(mod, vues, base, fond, r, dossier, sym=None):
         metal = (mod.couleurs(image_texture(mod.matiere.metallicRoughnessTexture, 1024)).exp() - bruit)[:, 2].cpu().numpy()
     s = np.where(vu > .5)[0]
     if len(s) > 300:
-        ecart = (fus - lg)[s].clamp(-.8, .8).cpu().numpy()
+        ecart = (fus - lg)[s].clamp(-ECART, ECART).cpu().numpy()
         general = np.median(ecart, 0)
         general = r["teinte"] * (general - general.mean()) + r["clarte"] * general.mean()
         ech = rng.choice(len(s), min(40000, len(s)), replace=False)

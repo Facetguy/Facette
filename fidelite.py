@@ -43,6 +43,8 @@ BORD = .485      # Pixal3D travaille dans un cube de -0,5 a 0,5 : ce qui depasse
 SCULPTE = 4      # images montrees a Pixal3D : chacune prend 4 Go de memoire. Les autres servent au calage, au relief et aux couleurs
 RECONNUE = .75   # une image en plus dont le contour ne colle pas a l'objet est ignoree
 JUMELLE = .8     # part symetrique a partir de laquelle la photo d'un cote, retournee, sert aussi de photo de l'autre
+ETIRE = 1.15     # une seule image : apres un recul, un objet plus long que ca est suspect...
+ACCORD_MIN = .8  # ... et etire si la profondeur lue sur la photo ne suit pas (elephant .65, poisson vraiment long .92)
 ECART_MAX = .04  # au-dela, les deux IA ont imagine des poses differentes (chien assis / debout : .05 ; sinon .006 a .032)
 
 
@@ -186,6 +188,20 @@ def depasse(chemins):
     lo, hi = np.array([v.min(0) for v in V]), np.array([v.max(0) for v in V])
     bas, haut = (lo < -BORD).mean(0) >= .5, (hi > BORD).mean(0) >= .5
     return (np.median(lo, 0) - .1 * bas, np.median(hi, 0) + .1 * haut) if (bas | haut).any() else None
+
+
+def profondeur_ebauches(chemins, cam, cadre, profondeur):
+    """Une seule image. (longueur des ebauches comparee a leur taille vue de face, accord de leur profondeur avec celle que MoGe
+    lit sur la photo : 1 = d'accord, moins = ebauches trop etirees). Medianes sur les ebauches."""
+    photo, masque, r = lis_profondeur(cadre, profondeur), cadre.masque(512), []
+    for f in chemins:
+        V, F = lis_glb(f)
+        P = cameras.points_surface(V, F, 15000)
+        t = np.quantile(P, .985, axis=0) - np.quantile(P, .015, axis=0)
+        m, _, z = silhouette(V, F, cam)
+        k = m & masque & (photo > 0)
+        r.append((t[1] / max(t[0], t[2]), cameras.pente_profondeur(P, z[k], photo[k], P, np.eye(3))[2] if k.sum() > 500 else 1.))
+    return tuple(float(x) for x in np.median(r, 0))
 
 
 def recadre(images, cams, cadres, boite):
@@ -485,9 +501,22 @@ def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, tex
             cadres_plus, cams_plus = {}, {}
             graines = [graine + i for i in range(essais or ESSAIS[len(images)])]
             suivi(.15, tr(f"{len(graines)} ebauches, pour garder la plus fidele", f"{len(graines)} rough shapes, to keep the most faithful"))
+            avant = None
             for tour in range(3):
                 notes = ebauches(a, cadres, cams, normales, graines)
-                boite = depasse([a.fichier(f"ebauche_{s}") for s in graines]) if tour < 2 else None
+                formes = {s: a.fichier(f"ebauche_{s}") for s in graines}
+                if len(images) == 1:
+                    longueur, accord = profondeur_ebauches(formes.values(), cams["front"], cadres["front"], profondeurs["front"])
+                    infos.setdefault("longueurs", []).append([round(longueur, 2), round(accord, 2)])
+                    if avant and longueur > ETIRE * avant[0] and accord < ACCORD_MIN:
+                        # avec plus de place, l'IA n'a fait qu'etirer l'objet et la photo dit le contraire : retour au cadrage d'avant
+                        _, notes, formes, cams, cadres = avant
+                        cadres["front"].noir().save(os.path.join(a.entrees, "vue_front.png"))
+                        infos["recul_annule"] = True
+                        infos["recadrages"] = tour - 1
+                        break
+                    avant = longueur, notes, formes, cams, cadres
+                boite = depasse(list(formes.values())) if tour < 2 else None
                 if boite is None:
                     break
                 suivi(.2, tr("L'objet depasse du cadre de travail : nouvelles ebauches, plus au large",
@@ -499,7 +528,7 @@ def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, tex
                 else:
                     cams, cadres = recadre(images, cams, cadres, boite)
                 infos["recadrages"] = tour + 1
-            choix, ecarts = choisis(notes, {s: a.fichier(f"ebauche_{s}") for s in graines} if len(images) == 1 else None, ref)
+            choix, ecarts = choisis(notes, formes if len(images) == 1 else None, ref)
             infos["ebauches"] = {s: [round(float(z), 3) for z in n] for s, n in notes.items()}
             infos["choix"] = choix
             if ecarts:
@@ -512,7 +541,7 @@ def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, tex
                 cams_plus, cadres_plus = connue(autres, appareils, boite0)
             elif autres:  # placees une par une autour de l'ebauche gardee, bien plus fidele que la forme rapide
                 suivi(.27, tr(f"Placement des {len(autres)} vues en plus", f"Placing the {len(autres)} extra views"))
-                P = cameras.points_surface(*lis_glb(a.fichier(f"ebauche_{choix}")), 40000)
+                P = cameras.points_surface(*lis_glb(formes[choix]), 40000)
                 loin = np.mean([np.linalg.norm(np.array(c["c2w"])[:3, 3]) for c in cams.values()])
                 infos["en_plus"] = cameras.place(P, autres, focales, loin)
                 infos["vues_ignorees"] = [v for v, m in infos["en_plus"].items() if m["contour"] < RECONNUE]
@@ -530,7 +559,7 @@ def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, tex
 
             t = time.time()
             suivi(.3, tr("Sculpture en haute definition", "Sculpting in high definition"))
-            ecart, (k, R, d) = cameras.pose(cameras.points_surface(*lis_glb(a.fichier(f"ebauche_{choix}")), 15000), ref)
+            ecart, (k, R, d) = cameras.pose(cameras.points_surface(*lis_glb(formes[choix]), 15000), ref)
             if ecart < ECART_MAX:  # la reference dira si un creux de la sculpture doit etre rempli
                 np.savez(os.path.join(a.entrees, pixal3d.REFERENCE), f=np.asarray(reference.faces),
                          v=cameras.vers_glb((cameras.vers_pixal(reference.vertices) - d) / k @ R).astype(np.float32))
