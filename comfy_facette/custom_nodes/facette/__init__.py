@@ -14,6 +14,7 @@ from comfy_extras import nodes_trellis2
 
 from .fentes import comble, lis_vues
 from .lissage import lisse
+from .maillages import EcrisMaillage, LisMaillage
 from .miettes import trie
 from .plein import noyau
 
@@ -163,4 +164,4 @@ class FacetteProfondeur:
 
 
 NODE_CLASS_MAPPINGS = {"FacetteCameras": FacetteCameras, "FacetteLissage": FacetteLissage, "FacetteMiettes": FacetteMiettes, "FacettePlein": FacettePlein,
-                       "FacetteProfondeur": FacetteProfondeur}
+                       "FacetteProfondeur": FacetteProfondeur, "LisMaillage": LisMaillage, "EcrisMaillage": EcrisMaillage}
