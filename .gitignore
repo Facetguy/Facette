@@ -8,11 +8,11 @@ donnees/
 telechargements/
 langue.txt
 sorties/
-comfy_facette/input/
-comfy_facette/output/
-comfy_facette/temp/
-comfy_facette/user/
-comfy_facette/models/
+comfy_photofacette/input/
+comfy_photofacette/output/
+comfy_photofacette/temp/
+comfy_photofacette/user/
+comfy_photofacette/models/
 __pycache__/
 *.pyc
 *.exe

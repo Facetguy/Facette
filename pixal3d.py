@@ -1,6 +1,6 @@
 """
 Pixal3D pour l'appli : lance ComfyUI (deja installe sur ce PC) le temps d'une generation, lui envoie les calculs
-et recupere les fichiers. Rien n'est modifie dans le dossier de ComfyUI : ses noeuds en plus sont dans comfy_facette/.
+et recupere les fichiers. Rien n'est modifie dans le dossier de ComfyUI : ses noeuds en plus sont dans comfy_photofacette/.
 
     with Atelier() as a:
         a.calcule(graphe)
@@ -85,11 +85,11 @@ class Atelier:
     def __init__(self, dossier=None):
         """dossier : dossier de travail (images d'entree dans `in`, resultats dans `out`) ; temporaire par defaut."""
         self.temporaire = dossier is None
-        self.dossier = dossier or tempfile.mkdtemp(prefix="facette_pixal3d_")
+        self.dossier = dossier or tempfile.mkdtemp(prefix="photofacette_pixal3d_")
         self.entrees, self.sorties = os.path.join(self.dossier, "in"), os.path.join(self.dossier, "out")
 
     def commande(self, port):
-        return [_python(), os.path.join(COMFYUI, "main.py"), "--port", str(port), "--base-directory", os.path.join(ICI, "comfy_facette"),
+        return [_python(), os.path.join(COMFYUI, "main.py"), "--port", str(port), "--base-directory", os.path.join(ICI, "comfy_photofacette"),
                 "--models-directory", _poids(), "--input-directory", self.entrees, "--output-directory", self.sorties,
                 "--temp-directory", os.path.join(self.dossier, "temp"), "--user-directory", os.path.join(self.dossier, "user"),
                 "--database-url", "sqlite:///:memory:", "--disable-auto-launch", "--offline",
@@ -210,7 +210,7 @@ def g_mesures(images):
         g[f"champ_{v}"] = n("PreviewAny", source=[f"f_{v}", 0])
         g[f"n_{v}"] = n("MoGeRender", moge_geometry=[f"g_{v}", 0], output="normal_opengl")
         g[f"s_{v}"] = n("SaveImage", images=[f"n_{v}", 0], filename_prefix=f"normales_{v}")
-        g[f"p_{v}"] = n("FacetteProfondeur", moge_geometry=[f"g_{v}", 0], nom=f"profondeur_{v}")
+        g[f"p_{v}"] = n("PhotofacetteProfondeur", moge_geometry=[f"g_{v}", 0], nom=f"profondeur_{v}")
     return g
 
 
@@ -231,7 +231,7 @@ def _tronc(images, cams):
     g = {"clip": n("CLIPVisionLoader", clip_name="dino_v3_L_naf_fp32.safetensors"),
          "unet": n("UNETLoader", unet_name=PIXAL3D["une" if len(images) == 1 else "plusieurs"], weight_dtype="default"),
          "vae": n("VAELoader", vae_name="trellis_2_shape_vae_bf16.safetensors"),
-         "cond": n("FacetteCameras", clip_vision_model=["clip", 0], cameras=json.dumps(cams)),
+         "cond": n("PhotofacetteCameras", clip_vision_model=["clip", 0], cameras=json.dumps(cams)),
          "vide": n("EmptyTrellis2LatentStructure", batch_size=1),
          "s1": n("CFGOverride", cfg=1., start_percent=.667, end_percent=1., model=["unet", 0]),
          "s2": n("RescaleCFG", multiplier=.7, model=["s1", 0]),
@@ -288,11 +288,11 @@ def g_modele(images, cams, graine, faces=400000, texture=4096, resolution=1536):
     g["coul"] = _tirage("unet", "e3", ["e3", 2], graine, 12, cfg=1.)
     g["dect"] = n("VaeDecodeTextureTrellis", samples=["coul", 0], vae=["vaet", 0], shape_subdivides=["dec", 1])
     # interieur rempli, surface propre et fermee, facettes lissees, puis nombre de triangles raisonnable
-    g["plein"] = n("FacettePlein", mesh=["dec", 0], reference=REFERENCE, photos=PHOTOS)
+    g["plein"] = n("PhotofacettePlein", mesh=["dec", 0], reference=REFERENCE, photos=PHOTOS)
     g["prop"] = n("RemeshMesh", mesh=["plein", 0], resolution=768, sign_mode="solid", sign_mode__fill=10., sign_mode__qef=False, band=1.,
                   project_back=0., fix_poles=False, smooth_iters=20, drop_small_components=.0005, precluster_max_verts=20000000)
-    g["tri"] = n("FacetteMiettes", mesh=["prop", 0], photos=PHOTOS)  # jette les miettes, mais pas une vraie piece fine mal soudee
-    g["liss"] = n("FacetteLissage", mesh=["tri", 0], sigma=.02, bas=16., haut=30.)
+    g["tri"] = n("PhotofacetteMiettes", mesh=["prop", 0], photos=PHOTOS)  # jette les miettes, mais pas une vraie piece fine mal soudee
+    g["liss"] = n("PhotofacetteLissage", mesh=["tri", 0], sigma=.02, bas=16., haut=30.)
     g["red"] = n("DecimateMesh", mesh=["liss", 0], target_face_count=faces, placement_mode="midpoint")
     g["norm"] = n("MeshSmoothNormals", mesh=["red", 0], crease_angle=180.)
     g["uv"] = n("UnwrapMesh", mesh=["norm", 0], segmenter="pec", resolution=texture, padding=1, weld_distance=.0002)

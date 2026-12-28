@@ -1,4 +1,4 @@
-# Versions with which Facette was tested (Windows 11, Python 3.12, CUDA 12.8).
+# Versions with which Photofacette was tested (Windows 11, Python 3.12, CUDA 12.8).
 # Install torch first, from its own index: see README.md
 accelerate==1.15.0
 diffusers==0.35.2

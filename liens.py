@@ -112,7 +112,7 @@ class Visionneuse:
         self.serveur = ThreadingHTTPServer(("127.0.0.1", 0), Page)
         self.serveur.daemon_threads = True
         threading.Thread(target=self.serveur.serve_forever, daemon=True).start()
-        self.profil = tempfile.mkdtemp(prefix="facette_navigateur_")
+        self.profil = tempfile.mkdtemp(prefix="photofacette_navigateur_")
         self.chrome = subprocess.Popen(
             [navigateur(), "--headless=new", f"--user-data-dir={self.profil}", "--no-first-run", "--no-default-browser-check",
              "--mute-audio", "--window-size=1100,1100", "--ignore-gpu-blocklist", "--disable-background-timer-throttling",
@@ -248,8 +248,8 @@ def autorisation(uid):
         protege = fiche["isProtected"]
     except urllib.error.HTTPError as e:
         if e.code in (401, 403, 404, 410):
-            raise ValueError(tr("cette oeuvre est privee ou n'existe plus : Facette ne la photographie pas",
-                                "this work is private or no longer exists: Facette will not photograph it")) from None
+            raise ValueError(tr("cette oeuvre est privee ou n'existe plus : Photofacette ne la photographie pas",
+                                "this work is private or no longer exists: Photofacette will not photograph it")) from None
         raise ValueError(tr(f"Sketchfab ne repond pas (erreur {e.code}) : impossible de savoir si l'auteur est d'accord. Reessaie plus tard",
                             f"Sketchfab does not answer (error {e.code}): there is no way to know whether the author agrees. Try again later")) from None
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -257,8 +257,8 @@ def autorisation(uid):
                             "could not check whether the author agrees (internet connection?). Try again later")) from None
     balises = " ".join(re.findall(r"<meta\b[^>]*>", page, re.I)).lower()
     if "noai" in balises or "noimageai" in balises or {"noai", "no-ai"} & set(marques):
-        raise ValueError(tr("l'auteur de cette oeuvre refuse qu'elle serve a une IA (marque « NoAI ») : Facette ne la photographie pas",
-                            "the author of this work does not allow its use with AI (\"NoAI\" tag): Facette will not photograph it"))
+        raise ValueError(tr("l'auteur de cette oeuvre refuse qu'elle serve a une IA (marque « NoAI ») : Photofacette ne la photographie pas",
+                            "the author of this work does not allow its use with AI (\"NoAI\" tag): Photofacette will not photograph it"))
     if protege or licence not in LIBRES:
         raise ValueError(tr("cette oeuvre est reservee : son auteur ne l'a pas mise sous une licence qui permet de la refaire. "
                             "Choisis un modele telechargeable sous licence Creative Commons",
@@ -335,7 +335,7 @@ def blender():
 
 def fichier(chemin, taille, avant, suivi, angles):
     suivi(.1, tr("Photos du fichier 3D dans Blender", "Photographing the 3D file in Blender"))
-    d = tempfile.mkdtemp(prefix="facette_photos_")
+    d = tempfile.mkdtemp(prefix="photofacette_photos_")
     try:
         p = subprocess.run([blender(), "-b", "--factory-startup", "--disable-autoexec", "-P", os.path.join(os.path.dirname(os.path.abspath(__file__)),
                             "liens_blender.py"), "--", chemin, d, json.dumps({v: (a + (avant or 0), e) for v, (a, e) in angles.items()}),

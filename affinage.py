@@ -2,10 +2,10 @@
 Relief refait par Direct3D-V3 1.1 (licence MIT), entre la sculpture de Pixal3D et le report des couleurs (projection.py).
 
 Pixal3D donne la bonne forme mais des bords dechires et des trous en bouillie. Direct3D-V3 repart de ce maillage et resculpte sa surface
-d'apres les images de relief que Facette tire deja des photos. Il ne rend que la forme : elle est simplifiee, depliee, puis recoit les couleurs
+d'apres les images de relief que Photofacette tire deja des photos. Il ne rend que la forme : elle est simplifiee, depliee, puis recoit les couleurs
 et le metal de l'ancien maillage ; projection.py remet ensuite les vraies couleurs des photos par-dessus.
 
-Il tourne dans ComfyUI (chemins.py dit lequel : le meme que Pixal3D, ou un autre). Sans lui, Facette saute cette etape.
+Il tourne dans ComfyUI (chemins.py dit lequel : le meme que Pixal3D, ou un autre). Sans lui, Photofacette saute cette etape.
 """
 import os
 import time
@@ -44,7 +44,7 @@ def manque():
 class Atelier(pixal3d.Atelier):
     def commande(self, port):
         return [os.path.join(COMFYUI, "venv", "Scripts", "python.exe"), os.path.join(COMFYUI, "main.py"), "--port", str(port),
-                "--base-directory", os.path.join(pixal3d.ICI, "comfy_facette"), "--models-directory", POIDS,
+                "--base-directory", os.path.join(pixal3d.ICI, "comfy_photofacette"), "--models-directory", POIDS,
                 "--input-directory", self.entrees, "--output-directory", self.sorties,
                 "--temp-directory", os.path.join(self.dossier, "temp"), "--user-directory", os.path.join(self.dossier, "user"),
                 "--database-url", "sqlite:///:memory:", "--disable-auto-launch", "--offline", "--cache-none", "--disable-pinned-memory"]

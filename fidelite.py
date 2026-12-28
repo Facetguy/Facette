@@ -444,7 +444,7 @@ def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, tex
     appareils : {vue: position exacte de l'appareil photo}, si on la connait (cf. liens.py).
     arret_si_inverse : leve CotesInverses si gauche et droite sont echangees, pour que l'appelant refasse la reference."""
     t0, infos, garde = time.time(), {"temps": {}}, travail is not None
-    travail = travail or tempfile.mkdtemp(prefix="facette_fidelite_")
+    travail = travail or tempfile.mkdtemp(prefix="photofacette_fidelite_")
     note = lambda nom, t: infos["temps"].__setitem__(nom, round(time.time() - t, 1))
     ref = cameras.points_surface(cameras.vers_pixal(reference.vertices), np.asarray(reference.faces), 40000)
     toutes = {v: images[v].convert("RGBA") for v in cameras.VUES if v in images}

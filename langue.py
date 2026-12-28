@@ -1,4 +1,4 @@
-"""Langue de Facette : francais ou anglais. Dans l'ordre : la variable FACETTE_LANGUE (fr ou en), le fichier langue.txt a cote de ce
+"""Langue de Photofacette : francais ou anglais. Dans l'ordre : la variable PHOTOFACETTE_LANGUE (fr ou en), le fichier langue.txt a cote de ce
 script (ecrit par l'installateur), sinon la langue de Windows. Tout ce qui n'est pas du francais donne l'anglais."""
 import ctypes
 import os
@@ -10,7 +10,7 @@ def _choisie():
             fichier = f.read()
     except (OSError, UnicodeDecodeError):
         fichier = ""
-    for voulue in (os.environ.get("FACETTE_LANGUE", ""), fichier):
+    for voulue in (os.environ.get("PHOTOFACETTE_LANGUE", ""), fichier):
         if voulue.strip().lower()[:2] in ("fr", "en"):
             return voulue.strip().lower()[:2]
     try:

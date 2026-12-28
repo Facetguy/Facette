@@ -1,7 +1,7 @@
 """
-Facette : image -> modele 3D (100% local, gratuit)
+Photofacette : image -> modele 3D (100% local, gratuit)
 Moteur : Hunyuan3D-2 / 2mv (Tencent) + FlashVDM.
-Lancement : double-clic sur Facette.exe, ou sur Lancer.bat pour voir les messages  (ou: venv\\Scripts\\python app.py)
+Lancement : double-clic sur Photofacette.exe, ou sur Lancer.bat pour voir les messages  (ou: venv\\Scripts\\python app.py)
 
 Optimisations :
   - FlashVDM (decodage du volume ~25x plus rapide) sur tous les modeles
@@ -46,8 +46,8 @@ MODELS_DIR = chemins.MODELES
 # torch rend aussitot a Windows la memoire des modeles deplaces (sinon l'appli garde ~6 Go pour rien) ; a poser avant son import
 os.environ.setdefault("MIMALLOC_PURGE_DELAY", "0")
 if not os.path.isdir(os.path.join(chemins.HUNYUAN, "hy3dgen")):
-    sys.exit(tr(f"Hunyuan3D-2 est introuvable dans {chemins.HUNYUAN}. Il n'est pas fourni avec Facette : voir README.fr.md",
-                f"Hunyuan3D-2 was not found in {chemins.HUNYUAN}. It does not come with Facette: see README.md"))
+    sys.exit(tr(f"Hunyuan3D-2 est introuvable dans {chemins.HUNYUAN}. Il n'est pas fourni avec Photofacette : voir README.fr.md",
+                f"Hunyuan3D-2 was not found in {chemins.HUNYUAN}. It does not come with Photofacette: see README.md"))
 sys.path.insert(0, chemins.HUNYUAN)
 
 import torch  # importe avant onnxruntime : fournit les DLL CUDA a rembg
@@ -113,7 +113,7 @@ _tasks = set()                    # creations en cours, jusqu'a l'enregistrement
 
 
 def counted(fn):
-    """Signale une creation en cours, pour que Facette.exe ne ferme pas tout sans demander."""
+    """Signale une creation en cours, pour que Photofacette.exe ne ferme pas tout sans demander."""
     @functools.wraps(fn)  # garde la signature : Gradio y cherche la barre de progression
     def run(*args, **kwargs):
         task = object()
@@ -315,7 +315,7 @@ def warmup():
             with torch.inference_mode():
                 pipe(image=dummy, num_inference_steps=8, octree_resolution=256, num_chunks=200000,
                      output_type="trimesh")
-            print(tr("[*] Logiciel pret (prechauffe en", "[*] Facette is ready (warmed up in") + f" {time.time() - t:.0f} s)")
+            print(tr("[*] Logiciel pret (prechauffe en", "[*] Photofacette is ready (warmed up in") + f" {time.time() - t:.0f} s)")
     except Exception as e:  # la prechauffe ne doit jamais empecher le lancement
         print(tr("[!] Prechauffe ignoree :", "[!] Warm-up skipped:"), e)
 
@@ -369,7 +369,7 @@ def generate(image, left, back, right, force_rembg, mode, steps, guidance, octre
             with _lock:
                 pipe = None
                 free_everything()
-                faithful = os.path.join(tempfile.gettempdir(), f"facette_fidele_{os.getpid()}.glb")
+                faithful = os.path.join(tempfile.gettempdir(), f"photofacette_fidele_{os.getpid()}.glb")
 
                 def make(first):
                     return fidelite.fabrique(everything, degenerate(floater(mesh)), faithful, int(seed), faces=int(max_faces) or 400000,
@@ -589,8 +589,8 @@ def print_model(other, height, machine, last, progress=gr.Progress()):
                         f"Ready to print in {done:.0f} s\n{impression.texte(report)}\nFile: {out_path}")
 
 
-SEE_LOG = tr("\n    (detail dans la fenetre noire, ou dans le journal de Facette.exe : donnees\\journal.txt)",
-             "\n    (details in the black window, or in the log of Facette.exe: donnees\\journal.txt)")
+SEE_LOG = tr("\n    (detail dans la fenetre noire, ou dans le journal de Photofacette.exe : donnees\\journal.txt)",
+             "\n    (details in the black window, or in the log of Photofacette.exe: donnees\\journal.txt)")
 VIEW_NAMES = {"front": tr("avant", "front"), "left": tr("gauche", "left"), "back": tr("arriere", "back"), "right": tr("droite", "right"),
               "front_left": tr("avant gauche", "front left"), "back_left": tr("arriere gauche", "back left"),
               "back_right": tr("arriere droite", "back right"), "front_right": tr("avant droite", "front right"),
@@ -630,19 +630,19 @@ HABILLAGE = dict(
         button_primary_background_fill_dark="*primary_500", button_primary_background_fill_hover_dark="*primary_400",
         button_primary_text_color="*neutral_900", button_primary_text_color_dark="*neutral_900",
         link_text_color="*primary_700", link_text_color_dark="*primary_300"),
-    css=".facette{display:flex;align-items:center;gap:16px;padding:8px 0 12px} .facette svg{height:56px;width:auto;flex:none} "
-        ".facette h1{font-size:30px;line-height:1.1;margin:0;font-weight:600} .facette p{margin:4px 0 0;opacity:.8}",
+    css=".photofacette{display:flex;align-items:center;gap:16px;padding:8px 0 12px} .photofacette svg{height:56px;width:auto;flex:none} "
+        ".photofacette h1{font-size:30px;line-height:1.1;margin:0;font-weight:600} .photofacette p{margin:4px 0 0;opacity:.8}",
     head='<meta name="theme-color" content="#101b33">', favicon_path=os.path.join(ROOT, "application", "logo.png"))
 
 
 def busy() -> bool:
-    """Une creation tourne-t-elle ? Demande par Facette.exe avant de tout arreter."""
+    """Une creation tourne-t-elle ? Demande par Photofacette.exe avant de tout arreter."""
     return bool(_tasks)
 
 
-with gr.Blocks(title="Facette") as demo:
+with gr.Blocks(title="Photofacette") as demo:
     with open(os.path.join(ROOT, "application", "marque.svg"), encoding="utf-8") as mark:
-        gr.HTML(f'<div class="facette">{mark.read()}<div><h1>Facette</h1>'
+        gr.HTML(f'<div class="photofacette">{mark.read()}<div><h1>Photofacette</h1>'
                 + tr("<p>Tes photos deviennent un modele 3D, gratuitement et sur ton PC. "
                      "Pour un bon resultat : un seul objet entier, bien eclaire, sur un fond simple.</p>"
                      "<p>Version pour le reste du monde : la licence de Hunyuan3D-2 (Tencent) exclut l'Union europeenne, le Royaume-Uni "
@@ -801,4 +801,4 @@ with gr.Blocks(title="Facette") as demo:
 if __name__ == "__main__":
     print(tr("[*] Modeles stockes dans :", "[*] Models stored in:"), MODELS_DIR)
     threading.Thread(target=warmup, daemon=True).start()
-    demo.queue(default_concurrency_limit=1).launch(inbrowser="FACETTE_FENETRE" not in os.environ, server_name="127.0.0.1", **HABILLAGE)
+    demo.queue(default_concurrency_limit=1).launch(inbrowser="PHOTOFACETTE_FENETRE" not in os.environ, server_name="127.0.0.1", **HABILLAGE)
