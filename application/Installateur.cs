@@ -23,11 +23,11 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Facette Setup")]
 [assembly: AssemblyProduct("Facette")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
 
 static class Programme
 {
-    internal const string Version = "1.0.0";
+    internal const string Version = "1.0.1";
     internal const string Guide = "https://github.com/Facetguy/Facette#credits-and-licences";
     internal const string Licence = "https://github.com/Tencent-Hunyuan/Hunyuan3D-2/blob/main/LICENSE";
     internal static bool Fr = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fr";
