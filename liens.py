@@ -28,6 +28,8 @@ from urllib.parse import urlparse
 import numpy as np
 from PIL import Image
 
+from langue import tr
+
 # vue : azimut (dans le sens de cameras.NOMINAL) et hauteur, en degres
 ANGLES = {"front": (0, 5), "left": (90, 5), "back": (180, 5), "right": (270, 5), "front_left": (45, 20), "back_left": (135, 20),
           "back_right": (225, 20), "front_right": (315, 20), "top": (0, 80), "bottom": (0, -80)}
@@ -72,7 +74,7 @@ def navigateur():
         for fin in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe"):
             if base and os.path.exists(os.path.join(base, fin)):
                 return os.path.join(base, fin)
-    raise RuntimeError("ni Chrome ni Edge sur ce PC")
+    raise RuntimeError(tr("ni Chrome ni Edge sur ce PC", "neither Chrome nor Edge on this PC"))
 
 
 class Visionneuse:
@@ -137,7 +139,8 @@ class Visionneuse:
         try:
             r = self.reponses.get(timeout=delai)
         except queue.Empty:
-            raise RuntimeError("la visionneuse Sketchfab ne repond pas (connexion internet ? lien supprime ou prive ?)") from None
+            raise RuntimeError(tr("la visionneuse Sketchfab ne repond pas (connexion internet ? lien supprime ou prive ?)",
+                                  "the Sketchfab viewer does not answer (internet connection? link deleted or private?)")) from None
         if "erreur" in r:
             raise RuntimeError(r["erreur"])
         return r["r"]
@@ -174,7 +177,8 @@ def detoure(noir, blanc):
     coin = lambda a: np.median(np.concatenate([a[:4, :4].reshape(-1, 3), a[:4, -4:].reshape(-1, 3)]), 0)
     n0, b0 = coin(noir), coin(blanc)
     if (b0 - n0).min() < 60:
-        raise RuntimeError("le fond de la visionneuse ne change pas de couleur : detourage impossible")
+        raise RuntimeError(tr("le fond de la visionneuse ne change pas de couleur : detourage impossible",
+                              "the viewer's background does not change colour: the object cannot be cut out"))
     a = np.clip(1 - ((blanc - noir) / (b0 - n0)).mean(-1), 0, 1)
     a[a < .03] = 0
     # une ombre restante : du noir a moitie transparent, et pas seulement sur un bord
@@ -215,14 +219,16 @@ def cadre(photo):
     """Bords de l'objet dans la photo, en fraction du cadre depuis le centre (gauche, haut, droite, bas)."""
     y, x = np.where(np.asarray(photo)[..., 3] > 128)
     if not len(x):
-        raise RuntimeError("rien de visible dans la visionneuse")
+        raise RuntimeError(tr("rien de visible dans la visionneuse", "nothing visible in the viewer"))
     h, l = np.asarray(photo).shape[:2]
     return np.array([x.min() / l, y.min() / h, (x.max() + 1) / l, (y.max() + 1) / h]) * 2 - 1
 
 
 # licences qui permettent de refaire l'oeuvre. Absentes : "nd" (pas d'oeuvre derivee), les licences de la boutique, et aucune licence
-LIBRES = {"by": "CC Attribution", "by-sa": "CC Attribution - partage a l'identique", "by-nc": "CC Attribution - pas d'usage commercial",
-          "by-nc-sa": "CC Attribution - pas d'usage commercial - partage a l'identique", "cc0": "CC0, domaine public"}
+LIBRES = {"by": "CC Attribution", "by-sa": tr("CC Attribution - partage a l'identique", "CC Attribution-ShareAlike"),
+          "by-nc": tr("CC Attribution - pas d'usage commercial", "CC Attribution-NonCommercial"),
+          "by-nc-sa": tr("CC Attribution - pas d'usage commercial - partage a l'identique", "CC Attribution-NonCommercial-ShareAlike"),
+          "cc0": tr("CC0, domaine public", "CC0, public domain")}
 
 
 def _lis(adresse):
@@ -242,22 +248,29 @@ def autorisation(uid):
         protege = fiche["isProtected"]
     except urllib.error.HTTPError as e:
         if e.code in (401, 403, 404, 410):
-            raise ValueError("cette oeuvre est privee ou n'existe plus : Facette ne la photographie pas") from None
-        raise ValueError(f"Sketchfab ne repond pas (erreur {e.code}) : impossible de savoir si l'auteur est d'accord. Reessaie plus tard") from None
+            raise ValueError(tr("cette oeuvre est privee ou n'existe plus : Facette ne la photographie pas",
+                                "this work is private or no longer exists: Facette will not photograph it")) from None
+        raise ValueError(tr(f"Sketchfab ne repond pas (erreur {e.code}) : impossible de savoir si l'auteur est d'accord. Reessaie plus tard",
+                            f"Sketchfab does not answer (error {e.code}): there is no way to know whether the author agrees. Try again later")) from None
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        raise ValueError("impossible de verifier que l'auteur est d'accord (connexion internet ?). Reessaie plus tard") from None
+        raise ValueError(tr("impossible de verifier que l'auteur est d'accord (connexion internet ?). Reessaie plus tard",
+                            "could not check whether the author agrees (internet connection?). Try again later")) from None
     balises = " ".join(re.findall(r"<meta\b[^>]*>", page, re.I)).lower()
     if "noai" in balises or "noimageai" in balises or {"noai", "no-ai"} & set(marques):
-        raise ValueError("l'auteur de cette oeuvre refuse qu'elle serve a une IA (marque « NoAI ») : Facette ne la photographie pas")
+        raise ValueError(tr("l'auteur de cette oeuvre refuse qu'elle serve a une IA (marque « NoAI ») : Facette ne la photographie pas",
+                            "the author of this work does not allow its use with AI (\"NoAI\" tag): Facette will not photograph it"))
     if protege or licence not in LIBRES:
-        raise ValueError("cette oeuvre est reservee : son auteur ne l'a pas mise sous une licence qui permet de la refaire. "
-                         "Choisis un modele telechargeable sous licence Creative Commons")
-    return f"Modele de {auteur}, licence {LIBRES[licence]}. Garde ce credit si tu montres ou partages le resultat."
+        raise ValueError(tr("cette oeuvre est reservee : son auteur ne l'a pas mise sous une licence qui permet de la refaire. "
+                            "Choisis un modele telechargeable sous licence Creative Commons",
+                            "this work is reserved: its author did not choose a licence that allows adaptations. "
+                            "Choose a downloadable model under a Creative Commons licence"))
+    return tr(f"Modele de {auteur}, licence {LIBRES[licence]}. Garde ce credit si tu montres ou partages le resultat.",
+              f"Model by {auteur}, licence: {LIBRES[licence]}. Keep this credit if you show or share the result.")
 
 
 def sketchfab(uid, taille, avant, suivi, angles):
     with Visionneuse(uid) as v:
-        suivi(.05, "Ouverture de la visionneuse Sketchfab")
+        suivi(.05, tr("Ouverture de la visionneuse Sketchfab", "Opening the Sketchfab viewer"))
         depart = v.fais(["getCameraLookAt"], delai=150)
         try:  # pose fixe : sinon l'objet bouge d'une photo a l'autre
             if v.fais(["getAnimations"]):
@@ -276,7 +289,7 @@ def sketchfab(uid, taille, avant, suivi, angles):
         p, c = np.array(depart["position"], float), np.array(depart["target"], float)
         if avant is None:  # l'auteur ouvre presque toujours son modele de face ou de trois quarts : le cote le plus proche
             avant = round(math.degrees(math.atan2(p[0] - c[0], -(p[1] - c[1]))) / 90) * 90
-        suivi(.1, "Reglage du cadrage")
+        suivi(.1, tr("Reglage du cadrage", "Adjusting the framing"))
         d, t = np.linalg.norm(p - c) * 2.5, math.tan(math.radians(CHAMP) / 2)
         for tour in range(6):  # centre et taille de l'objet, d'apres la face et le profil
             b = [cadre(v.photo(oeil(c, avant + a, 0, d), c, 512)) for a in (0, 90)]
@@ -295,7 +308,7 @@ def sketchfab(uid, taille, avant, suivi, angles):
                 break
         photos, appareils = {}, {}
         for i, (nom, (az, el)) in enumerate(angles.items()):
-            suivi(.15 + .8 * i / len(angles), f"Photo {i + 1} sur {len(angles)}")
+            suivi(.15 + .8 * i / len(angles), tr(f"Photo {i + 1} sur {len(angles)}", f"Photo {i + 1} of {len(angles)}"))
             for _ in range(4):
                 b = cadre(v.photo(oeil(c, avant + az, el, d), c, 512))
                 if np.abs(b).max() < .99:
@@ -316,12 +329,12 @@ def sketchfab(uid, taille, avant, suivi, angles):
 def blender():
     f = sorted(glob.glob(os.path.join(os.environ.get("PROGRAMFILES", ""), "Blender Foundation", "Blender *", "blender.exe")))
     if not f:
-        raise RuntimeError("Blender n'est pas installe : il sert a photographier les fichiers 3D")
+        raise RuntimeError(tr("Blender n'est pas installe : il sert a photographier les fichiers 3D", "Blender is not installed: it is needed to photograph 3D files"))
     return f[-1]
 
 
 def fichier(chemin, taille, avant, suivi, angles):
-    suivi(.1, "Photos du fichier 3D dans Blender")
+    suivi(.1, tr("Photos du fichier 3D dans Blender", "Photographing the 3D file in Blender"))
     d = tempfile.mkdtemp(prefix="facette_photos_")
     try:
         p = subprocess.run([blender(), "-b", "--factory-startup", "--disable-autoexec", "-P", os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -330,7 +343,7 @@ def fichier(chemin, taille, avant, suivi, angles):
                            creationflags=subprocess.CREATE_NO_WINDOW, timeout=1800)
         photos = {v: os.path.join(d, v + ".png") for v in angles}
         if not all(os.path.exists(f) for f in photos.values()):
-            raise RuntimeError("Blender n'a pas pu photographier ce fichier : " + (p.stderr or p.stdout).strip()[-300:])
+            raise RuntimeError(tr("Blender n'a pas pu photographier ce fichier : ", "Blender could not photograph this file: ") + (p.stderr or p.stdout).strip()[-300:])
         r = {}
         for v, f in photos.items():
             with Image.open(f) as im:
@@ -366,17 +379,18 @@ def captures(lien, avant=None, taille=2048, suivi=lambda part, texte: None, nomb
     angles = {v: a for v, a in ANGLES.items() if nombre > 8 or v not in ("top", "bottom")}
     lien = (lien or "").strip().strip('"')
     if not lien:
-        raise ValueError("colle d'abord un lien Sketchfab, ou le chemin d'un fichier 3D")
+        raise ValueError(tr("colle d'abord un lien Sketchfab, ou le chemin d'un fichier 3D", "paste a Sketchfab link first, or the path of a 3D file"))
     if re.match(r"https?://", lien):
         hote = (urlparse(lien).hostname or "").lower()
         uid = re.search(r"(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])", urlparse(lien).path)
         if (hote == "sketchfab.com" or hote.endswith(".sketchfab.com")) and uid:
-            suivi(.02, "Verification des droits de l'oeuvre")
+            suivi(.02, tr("Verification des droits de l'oeuvre", "Checking the rights of the work"))
             note(autorisation(uid.group()))
             return sketchfab(uid.group(), taille, avant, suivi, angles)
-        raise ValueError("ce lien n'est pas celui d'un modele Sketchfab. Pour un autre site, enregistre le fichier 3D puis donne son chemin")
+        raise ValueError(tr("ce lien n'est pas celui d'un modele Sketchfab. Pour un autre site, enregistre le fichier 3D puis donne son chemin",
+                            "this is not the link of a Sketchfab model. For another site, save the 3D file and give its path"))
     if not os.path.isfile(lien):
-        raise ValueError(f"fichier introuvable : {lien}")
+        raise ValueError(tr("fichier introuvable : ", "file not found: ") + lien)
     if not lien.lower().endswith(FICHIERS):
-        raise ValueError("format non pris en charge. Formats possibles : " + ", ".join(FICHIERS))
+        raise ValueError(tr("format non pris en charge. Formats possibles : ", "unsupported format. Supported formats: ") + ", ".join(FICHIERS))
     return fichier(os.path.abspath(lien), taille, avant, suivi, angles)

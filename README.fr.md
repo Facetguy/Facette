@@ -12,7 +12,7 @@ Transforme les photos d'un objet en modèle 3D, sur ton PC Windows. Tes photos n
 
 Facette s'appuie sur **Hunyuan3D-2** de Tencent, qui n'est **pas fourni** ici. Sa licence dit qu'elle ne s'applique pas dans l'Union européenne, au Royaume-Uni et en Corée du Sud, et elle interdit d'y utiliser l'outil ou d'y montrer ce qu'il produit. Si tu es dans un de ces endroits, cette licence ne te donne aucun droit d'utiliser Hunyuan3D-2 : n'installe donc pas Facette avec.
 
-Partout ailleurs, chacun télécharge Hunyuan3D-2 lui-même et accepte [sa licence](https://github.com/Tencent-Hunyuan/Hunyuan3D-2/blob/main/LICENSE), qui contient aussi des règles d'utilisation.
+Partout ailleurs, Hunyuan3D-2 est téléchargé sur ton PC directement depuis la page de Tencent, une fois que tu as accepté [sa licence](https://github.com/Tencent-Hunyuan/Hunyuan3D-2/blob/main/LICENSE), qui contient aussi des règles d'utilisation.
 
 Facette est un projet indépendant. Tencent n'y est pas lié, ne le soutient pas et ne le recommande pas.
 
@@ -21,6 +21,8 @@ Facette est un projet indépendant. Tencent n'y est pas lié, ne le soutient pas
 - Fabrique un modèle 3D en couleur à partir de 1 à 10 photos du même objet (GLB, OBJ ou STL).
 - Prend 8 ou 10 photos toute seule, à partir d'un fichier 3D ou du lien d'un modèle Sketchfab sous licence libre.
 - Polit un modèle terminé et le prépare pour l'impression 3D.
+
+L'interface est en français et en anglais.
 
 ## Les œuvres des autres
 
@@ -33,14 +35,30 @@ Un lien Sketchfab n'est accepté que si l'œuvre est publique **et** sous une li
 
 Facette affiche ensuite le crédit à donner à l'auteur. Pour un fichier de ton PC, elle ne peut rien vérifier : n'utilise que tes propres œuvres, ou celles dont l'auteur est d'accord.
 
+## Ce qu'il faut
+
+- Windows 11.
+- Une carte graphique NVIDIA avec un pilote récent (580 ou plus). Facette n'a été essayée que sur une RTX 5070 de 12 Go, avec 32 Go de mémoire.
+- De 45 à 70 Go libres sur le disque, surtout pour les modèles d'IA.
+- Chrome ou Edge pour les liens Sketchfab, [Blender](https://www.blender.org/download/) pour photographier un fichier 3D.
+
 ## Installation
 
-Les commandes à copier sont dans la [version anglaise](README.md#install). Il faut :
+1. Télécharge `Facette-Setup.exe` dans la [dernière version](https://github.com/Facetguy/Facette/releases/latest).
+2. Lance-le, choisis un dossier, lis les licences, puis clique sur Installer. Pas besoin d'être administrateur.
+3. Patiente : il télécharge de 15 à 40 Go selon ce que tu coches. S'il est interrompu, relance-le : il reprend où il en était.
 
-- Windows 11, Python 3.12 et Git ;
-- une carte graphique NVIDIA (testé seulement sur une RTX 5070 de 12 Go, avec 32 Go de mémoire) ;
-- environ 60 Go libres pour les modèles ;
-- Chrome ou Edge pour les liens Sketchfab, Blender pour photographier un fichier 3D.
+L'installateur n'est pas signé : Windows peut donc afficher un écran bleu « Windows a protégé votre ordinateur ». La page de la version donne l'empreinte SHA-256 du fichier. Vérifie que la tienne est la même avant de choisir « Informations complémentaires », puis « Exécuter quand même ».
+
+Tout va dans le dossier que tu as choisi. Pour enlever Facette, passe par Paramètres de Windows > Applications : tes modèles 3D, dans le dossier `sorties`, sont gardés.
+
+### Langue
+
+Facette utilise la langue choisie dans l'installateur. Pour en changer, écris `fr` ou `en` dans `langue.txt`, dans le dossier de Facette, puis relance Facette.
+
+### Installation à la main
+
+Les commandes à copier sont dans la [version anglaise](README.md#install-by-hand).
 
 ## Crédits et licences
 

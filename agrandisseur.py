@@ -14,6 +14,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from PIL import Image
 
+from langue import tr
+
 URL = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth"
 SHA256 = "4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1"
 
@@ -72,12 +74,12 @@ def _poids(dossier):
     chemin = os.path.join(dossier, "RealESRGAN_x4plus.pth")
     if not os.path.exists(chemin):
         os.makedirs(dossier, exist_ok=True)
-        print("[*] Telechargement de Real-ESRGAN (64 Mo, une seule fois)...")
+        print(tr("[*] Telechargement de Real-ESRGAN (64 Mo, une seule fois)...", "[*] Downloading Real-ESRGAN (64 MB, only once)..."))
         with urllib.request.urlopen(URL, timeout=60) as r, open(chemin + ".part", "wb") as f:
             while bloc := r.read(1 << 20):
                 f.write(bloc)
         if _empreinte(chemin + ".part") != SHA256:
-            raise RuntimeError("fichier Real-ESRGAN abime ou incomplet")
+            raise RuntimeError(tr("fichier Real-ESRGAN abime ou incomplet", "Real-ESRGAN file damaged or incomplete"))
         os.replace(chemin + ".part", chemin)
     return chemin
 
@@ -120,5 +122,5 @@ class VuesAgrandies:
                 self._agrandisseur = Agrandisseur(self.dossier, self.device)
             return [self._agrandisseur(v) for v in vues]
         except Exception as e:
-            print(f"[!] Agrandissement des textures ignore : {type(e).__name__}: {e}")
+            print(tr("[!] Agrandissement des textures ignore : ", "[!] Texture upscaling skipped: ") + f"{type(e).__name__}: {e}")
             return vues

@@ -12,7 +12,7 @@ Turn photos of an object into a 3D model, on your own Windows PC. Your photos ar
 
 Facette relies on **Hunyuan3D-2** by Tencent, which is **not included** here. Its licence states that it does not apply in the European Union, the United Kingdom and South Korea, and it forbids using the tool, or showing what it produces, in those places. If you are there, this licence gives you no right to use Hunyuan3D-2, so please do not install Facette with it.
 
-Everywhere else, you download Hunyuan3D-2 yourself and accept [its licence](https://github.com/Tencent-Hunyuan/Hunyuan3D-2/blob/main/LICENSE), which also contains rules of use.
+Everywhere else, Hunyuan3D-2 is downloaded to your PC straight from Tencent's page once you have accepted [its licence](https://github.com/Tencent-Hunyuan/Hunyuan3D-2/blob/main/LICENSE), which also contains rules of use.
 
 Facette is an independent project. Tencent is not affiliated with it, does not sponsor it and does not endorse it.
 
@@ -22,7 +22,7 @@ Facette is an independent project. Tencent is not affiliated with it, does not s
 - Takes 8 or 10 photos by itself from a 3D file, or from the link of a freely licensed Sketchfab model.
 - Smooths a finished model, and prepares it for 3D printing.
 
-The interface is in French for now.
+The interface is in English and in French.
 
 ## Works by other people
 
@@ -37,53 +37,59 @@ Facette then shows the credit to give to the author. For a file on your PC, Face
 
 ## What you need
 
-- Windows 11, [Python 3.12](https://www.python.org/downloads/), [Git](https://git-scm.com/).
-- An NVIDIA graphics card. Facette was only tested on an RTX 5070 with 12 GB of memory, and 32 GB of RAM.
-- About 60 GB of free disk space for the model weights.
+- Windows 11.
+- An NVIDIA graphics card with a recent driver (580 or newer). Facette was only tested on an RTX 5070 with 12 GB of memory, and 32 GB of RAM.
+- 45 to 70 GB of free disk space, most of it for the AI models.
 - Chrome or Edge for Sketchfab links, [Blender](https://www.blender.org/download/) for photos of a 3D file.
 
 ## Install
 
-In the folder of Facette, in a Command Prompt:
+1. Download `Facette-Setup.exe` from the [latest release](https://github.com/Facetguy/Facette/releases/latest).
+2. Start it, choose a folder, read the licences, and click Install. No administrator rights are needed.
+3. Wait: it downloads 15 to 40 GB, depending on what you tick. If it is interrupted, start it again and it goes on where it stopped.
+
+The setup is not signed, so Windows may show a blue "Windows protected your PC" screen. The release page gives the SHA-256 fingerprint of the file, so that you can check that yours is the same before choosing "More info", then "Run anyway".
+
+Everything goes into the folder you chose. To remove Facette, use Windows Settings > Apps: your 3D models, in the `sorties` folder, are kept.
+
+### Language
+
+Facette uses the language chosen in the setup. To change it, write `en` or `fr` in `langue.txt`, in the folder of Facette, then start Facette again.
+
+### Install by hand
+
+You need [Python 3.12](https://www.python.org/downloads/) and [Git](https://git-scm.com/). In the folder of Facette, in a Command Prompt:
 
 ```bat
 git clone https://github.com/Tencent-Hunyuan/Hunyuan3D-2
 py -3.12 -m venv venv
-venv\Scripts\python -m pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
-venv\Scripts\python -m pip install -r requirements.txt
+venv\Scripts\python -m pip install --no-deps torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
+venv\Scripts\python -m pip install -r requirements.txt -c application\versions-facette.txt
+venv\Scripts\python telecharger.py base
 application\construire.bat
 ```
 
-The last line builds `Facette.exe` with the compiler that comes with Windows. Start `Facette.exe`, or `Lancer.bat` to use your browser instead. The first start downloads the weights, so it takes a long time.
+The last line builds `Facette.exe` with the compiler that comes with Windows. Start `Facette.exe`, or `Lancer.bat` to use your browser instead.
 
-### Optional: the "Fidelite maximale" mode
-
-This mode appears only when [ComfyUI](https://github.com/Comfy-Org/ComfyUI) (tested with 0.46) is installed in `%USERPROFILE%\ComfyUI`, with its own environment in a `venv` folder:
+The "Maximum fidelity" mode appears only when [ComfyUI](https://github.com/Comfy-Org/ComfyUI) and its models are there:
 
 ```bat
-git clone https://github.com/Comfy-Org/ComfyUI "%USERPROFILE%\ComfyUI"
-py -3.12 -m venv "%USERPROFILE%\ComfyUI\venv"
-"%USERPROFILE%\ComfyUI\venv\Scripts\python" -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu130
-"%USERPROFILE%\ComfyUI\venv\Scripts\python" -m pip install -r "%USERPROFILE%\ComfyUI\requirements.txt"
-```
-
-Then download its weights (15 GB) from the folder of Facette:
-
-```bat
+git clone --branch v0.50.0 --depth 1 https://github.com/Comfy-Org/ComfyUI
+py -3.12 -m venv ComfyUI\venv
+ComfyUI\venv\Scripts\python -m pip install --no-deps torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu130
+ComfyUI\venv\Scripts\python -m pip install -r application\versions-comfyui.txt
 venv\Scripts\python telecharger.py fidelite
 ```
 
-### Optional: finer relief
-
-With at least two photos, Direct3D-V3 can sharpen the relief. It needs a second ComfyUI (tested with 0.50), installed the same way in `%USERPROFILE%\ComfyUI-direct3d`, and these weights (5 GB):
-
-```bat
-venv\Scripts\python telecharger.py relief
-```
+For a finer relief from two photos up, also run `venv\Scripts\python telecharger.py relief`.
 
 ### Other folders
 
-Set these environment variables to keep things elsewhere: `FACETTE_MODELES` (weights), `FACETTE_HUNYUAN`, `FACETTE_COMFYUI`, `FACETTE_DIRECT3D`.
+Set these environment variables to keep things elsewhere: `FACETTE_MODELES` (AI models), `FACETTE_HUNYUAN`, `FACETTE_COMFYUI`, `FACETTE_DIRECT3D`.
+
+### Build the setup
+
+`python application\installateur.py` makes `Facette-Setup.exe` from `application\Installateur.cs` and the files of this repository.
 
 ## Credits and licences
 

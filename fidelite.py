@@ -32,10 +32,11 @@ import chemins
 import rasteriseur
 import relief
 from agrandisseur import Agrandisseur
+from langue import tr
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 MODELES = chemins.MODELES
-DERNIERE = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "Facette", "derniere-generation")
+DERNIERE = os.path.join(chemins.DONNEES, "derniere-generation")
 ESSAIS = {1: 6, 2: 4, 3: 4, 4: 4}  # ebauches comparees, selon le nombre d'images
 MARGE = 1.1      # l'objet occupe 1 / MARGE du cadre, comme a l'entrainement de Pixal3D
 BORD = .485      # Pixal3D travaille dans un cube de -0,5 a 0,5 : ce qui depasse est coupe net (pointe d'epee, haut d'un chapeau)
@@ -54,7 +55,7 @@ class Cadre:
         self.image = image.convert("RGBA")
         y, x = np.where(np.asarray(self.image)[..., 3] > 128)
         if not len(x):
-            raise ValueError("objet introuvable dans l'image apres suppression de l'arriere-plan")
+            raise ValueError(tr("objet introuvable dans l'image apres suppression de l'arriere-plan", "no object left in the picture once the background is removed"))
         x0, y0, x1, y1 = x.min(), y.min(), x.max() + 1, y.max() + 1
         self.cx = (x0 + x1) / 2 if cx is None else cx
         self.cy = (y0 + y1) / 2 if cy is None else cy
@@ -347,7 +348,7 @@ def finition(brut, cadres, cams, cadres_plus, cams_plus, reliefs, ref, profondeu
                        errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"}, creationflags=subprocess.CREATE_NO_WINDOW)
     infos["projection"] = p.stdout
     if p.returncode or not os.path.exists(sortie):
-        raise RuntimeError(f"report des couleurs en echec : {(p.stderr or p.stdout).strip()[-600:]}")
+        raise RuntimeError(tr("report des couleurs en echec : ", "could not apply the colours: ") + (p.stderr or p.stdout).strip()[-600:])
     with open(sortie + ".json", encoding="utf-8") as f:
         infos.update(json.load(f))
     os.remove(sortie + ".json")
@@ -390,7 +391,8 @@ def affine(brut, cadres, cams, reliefs, travail, faces, texture, infos, suivi):
     fin = os.path.join(travail, "affine.glb")
     try:
         r = affinage.affine(brut, cadres, cams, reliefs, fin, os.path.join(travail, "affinage"), faces, texture,
-                            bat=lambda s: suivi(.62 + .18 * min(s / 400, .97), f"Relief refait d'apres les photos ({s:.0f} s, 2 a 7 min en tout)"))
+                            bat=lambda s: suivi(.62 + .18 * min(s / 400, .97), tr(f"Relief refait d'apres les photos ({s:.0f} s, 2 a 7 min en tout)",
+                                                                                               f"Redoing the relief from the photos ({s:.0f} s, 2 to 7 min in all)")))
         masques = {v: c.masque(512) for v, c in cadres.items()}
         avant, apres = (contour_commun(f, cams, masques) for f in (brut, fin))
         infos["affinage"] = {**r, "contour": [round(avant, 4), round(apres, 4)], "garde": bool(apres > avant - .015)}
@@ -438,7 +440,7 @@ def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, tex
         with pixal3d.Atelier(os.path.join(travail, "pixal3d")) as a:
             note("demarrage", t0)
             t = time.time()
-            suivi(.05, "Mesure de la perspective des images")
+            suivi(.05, tr("Mesure de la perspective des images", "Measuring the perspective of the pictures"))
             mesurees = images if connus else toutes
             for v, im in mesurees.items():  # image entiere : la perspective se lit mal sur une image recadree
                 fond = Image.new("RGBA", im.size, "white")
@@ -482,13 +484,14 @@ def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, tex
             t = time.time()
             cadres_plus, cams_plus = {}, {}
             graines = [graine + i for i in range(essais or ESSAIS[len(images)])]
-            suivi(.15, f"{len(graines)} ebauches, pour garder la plus fidele")
+            suivi(.15, tr(f"{len(graines)} ebauches, pour garder la plus fidele", f"{len(graines)} rough shapes, to keep the most faithful"))
             for tour in range(3):
                 notes = ebauches(a, cadres, cams, normales, graines)
                 boite = depasse([a.fichier(f"ebauche_{s}") for s in graines]) if tour < 2 else None
                 if boite is None:
                     break
-                suivi(.2, "L'objet depasse du cadre de travail : nouvelles ebauches, plus au large")
+                suivi(.2, tr("L'objet depasse du cadre de travail : nouvelles ebauches, plus au large",
+                             "The object does not fit in the frame: new rough shapes, with more room"))
                 if connus:  # de l'unite du cube a celle des appareils
                     centre, k = (boite0[0] + boite0[1]) / 2, 1 / MARGE / (boite0[1] - boite0[0]).max()
                     boite0 = tuple(b / k + centre for b in boite)
@@ -508,7 +511,7 @@ def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, tex
             if autres and connus:
                 cams_plus, cadres_plus = connue(autres, appareils, boite0)
             elif autres:  # placees une par une autour de l'ebauche gardee, bien plus fidele que la forme rapide
-                suivi(.27, f"Placement des {len(autres)} vues en plus")
+                suivi(.27, tr(f"Placement des {len(autres)} vues en plus", f"Placing the {len(autres)} extra views"))
                 P = cameras.points_surface(*lis_glb(a.fichier(f"ebauche_{choix}")), 40000)
                 loin = np.mean([np.linalg.norm(np.array(c["c2w"])[:3, 3]) for c in cams.values()])
                 infos["en_plus"] = cameras.place(P, autres, focales, loin)
@@ -526,7 +529,7 @@ def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, tex
             note("ebauches", t)
 
             t = time.time()
-            suivi(.3, "Sculpture en haute definition")
+            suivi(.3, tr("Sculpture en haute definition", "Sculpting in high definition"))
             ecart, (k, R, d) = cameras.pose(cameras.points_surface(*lis_glb(a.fichier(f"ebauche_{choix}")), 15000), ref)
             if ecart < ECART_MAX:  # la reference dira si un creux de la sculpture doit etre rempli
                 np.savez(os.path.join(a.entrees, pixal3d.REFERENCE), f=np.asarray(reference.faces),
@@ -534,7 +537,8 @@ def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, tex
             if (reglages or {}).get("fentes", True):
                 photos_des_fentes({**cadres, **cadres_plus}, {**cams, **cams_plus}, reliefs, os.path.join(a.entrees, pixal3d.PHOTOS))
             a.calcule(pixal3d.g_modele({v: f"vue_{v}.png" for v in sculpte[0]}, sculpte[1], choix, faces, texture),
-                      bat=lambda s: suivi(.3 + .32 * min(s / 240, .97), f"Sculpture en haute definition ({s:.0f} s, 1 a 5 min en tout)"))
+                      bat=lambda s: suivi(.3 + .32 * min(s / 240, .97), tr(f"Sculpture en haute definition ({s:.0f} s, 1 a 5 min en tout)",
+                                                                                      f"Sculpting in high definition ({s:.0f} s, 1 to 5 min in all)")))
             brut = os.path.join(travail, "brut.glb")
             shutil.copy(a.fichier("modele"), brut)
             note("sculpture", t)
@@ -543,15 +547,15 @@ def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, tex
         if (reglages or {}).get("affinage", True) and len(cadres) + len(cadres_plus) > 1 and not affinage.manque():
             t = time.time()
             if connus:  # deja grave d'apres les photos, le modele guide mieux Direct3D-V3 : relief .685 contre .656 sur le chevalier
-                suivi(.62, "Details graves d'apres les photos (2 a 3 min)")
+                suivi(.62, tr("Details graves d'apres les photos (2 a 3 min)", "Carving details from the photos (2 to 3 min)"))
                 brut = pregrave(brut, lambda fin: finition(brut, cadres, cams, cadres_plus, cams_plus, reliefs, ref, profondeur_photo, fin,
                                                            texture, travail, {}, reglages, connus), travail)
-            suivi(.62, "Relief refait d'apres les photos (Direct3D-V3)")
+            suivi(.62, tr("Relief refait d'apres les photos (Direct3D-V3)", "Redoing the relief from the photos (Direct3D-V3)"))
             brut = affine(brut, {**cadres, **cadres_plus}, {**cams, **cams_plus}, reliefs, travail, faces, texture, infos, suivi)
             note("relief", t)
 
         t = time.time()
-        suivi(.8, "Report des vraies couleurs")
+        suivi(.8, tr("Report des vraies couleurs", "Applying the real colours"))
         finition(brut, cadres, cams, cadres_plus, cams_plus, reliefs, ref, profondeur_photo, sortie, texture, travail, infos, reglages, connus)
         note("couleurs", t)
         infos["temps"]["total"] = round(time.time() - t0, 1)

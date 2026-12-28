@@ -38,18 +38,16 @@ import traceback
 from collections import OrderedDict
 
 import chemins
+import modeles  # regle aussi ou ranger les poids : a importer en premier
+from langue import tr
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 MODELS_DIR = chemins.MODELES
-os.makedirs(MODELS_DIR, exist_ok=True)
-os.environ.setdefault("HF_HOME", MODELS_DIR)
-os.environ.setdefault("HY3DGEN_MODELS", os.path.join(MODELS_DIR, "hy3dgen"))
-os.environ.setdefault("U2NET_HOME", os.path.join(MODELS_DIR, "rembg"))
 # torch rend aussitot a Windows la memoire des modeles deplaces (sinon l'appli garde ~6 Go pour rien) ; a poser avant son import
 os.environ.setdefault("MIMALLOC_PURGE_DELAY", "0")
-os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 if not os.path.isdir(os.path.join(chemins.HUNYUAN, "hy3dgen")):
-    sys.exit(f"Hunyuan3D-2 est introuvable dans {chemins.HUNYUAN}. Il n'est pas fourni avec Facette : voir README.fr.md")
+    sys.exit(tr(f"Hunyuan3D-2 est introuvable dans {chemins.HUNYUAN}. Il n'est pas fourni avec Facette : voir README.fr.md",
+                f"Hunyuan3D-2 was not found in {chemins.HUNYUAN}. It does not come with Facette: see README.md"))
 sys.path.insert(0, chemins.HUNYUAN)
 
 import torch  # importe avant onnxruntime : fournit les DLL CUDA a rembg
@@ -59,6 +57,7 @@ import trimesh
 from PIL import Image
 from rembg import new_session, remove
 
+from hy3dgen.shapegen import pipelines as shape_pipelines
 from hy3dgen.shapegen import (Hunyuan3DDiTFlowMatchingPipeline, FaceReducer,
                               FloaterRemover, DegenerateFaceRemover)
 
@@ -84,24 +83,26 @@ OUTPUT_DIR = os.path.join(ROOT, "sorties")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 if not torch.cuda.is_available():
-    print("[!] Aucune carte graphique CUDA detectee : la generation sera tres lente.")
+    print(tr("[!] Aucune carte graphique CUDA detectee : la generation sera tres lente.",
+             "[!] No CUDA graphics card found: making a model will be very slow."))
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 torch.backends.cuda.matmul.allow_tf32 = True
 torch.backends.cudnn.allow_tf32 = True
 torch.backends.cudnn.benchmark = True
 
 # Mode -> (modele 1 vue, modele multi-vues, etapes par defaut)
+QUALITE = tr("Qualite (~4 a 7 min)", "Quality (~4 to 7 min)")
 MODES = {
-    "Qualite (~20 s)": (("tencent/Hunyuan3D-2", "hunyuan3d-dit-v2-0"),
-                        ("tencent/Hunyuan3D-2mv", "hunyuan3d-dit-v2-mv"), 30),
-    "Rapide (~4 s)": (("tencent/Hunyuan3D-2", "hunyuan3d-dit-v2-0-turbo"),
-                      ("tencent/Hunyuan3D-2mv", "hunyuan3d-dit-v2-mv-turbo"), 5),
+    QUALITE: (modeles.UNE_VUE, modeles.PLUSIEURS_VUES, 30),
+    tr("Rapide (~3 a 6 min)", "Fast (~3 to 6 min)"): (("tencent/Hunyuan3D-2", "hunyuan3d-dit-v2-0-turbo"),
+                                         ("tencent/Hunyuan3D-2mv", "hunyuan3d-dit-v2-mv-turbo"), 5),
 }
-FIDELITE = "Fidelite maximale (~8 a 20 min)"  # la forme "Qualite" y sert de repere, Pixal3D fait le modele final
+FIDELITE = tr("Fidelite maximale (~8 a 20 min)", "Maximum fidelity (~8 to 20 min)")  # la forme "Qualite" y sert de repere, Pixal3D fait le modele final
 if DEVICE == "cuda" and not pixal3d.manque():
-    MODES = {FIDELITE: MODES["Qualite (~20 s)"], **MODES}
+    MODES = {FIDELITE: MODES[QUALITE], **MODES}
 else:
-    print(f"[!] Mode \"Fidelite maximale\" indisponible : {pixal3d.manque() or 'pas de carte graphique CUDA'}")
+    print(tr("[!] Mode \"Fidelite maximale\" indisponible : ", "[!] \"Maximum fidelity\" mode unavailable: ")
+          + (pixal3d.manque() or tr("pas de carte graphique CUDA", "no CUDA graphics card")))
 DEFAULT_MODE = list(MODES)[0]
 MAX_CACHED = 3  # modeles gardes en RAM (~5 Go chacun)
 PAINT_KEY = ("tencent/Hunyuan3D-2", "hunyuan3d-paint-v2-0-turbo")  # texturation (~15 Go sur disque)
@@ -192,36 +193,36 @@ def get_paint_pipeline():
     release_gpu()
     t = time.time()
     if _paint["pipe"] is None:
-        print(f"[*] Chargement du modele de texture {PAINT_KEY[1]} depuis {MODELS_DIR} "
-              "(telechargement au premier usage, ~15 Go)...")
+        print(tr(f"[*] Chargement du modele de texture {PAINT_KEY[1]} depuis {MODELS_DIR} (telechargement au premier usage, ~15 Go)...",
+                 f"[*] Loading the texture model {PAINT_KEY[1]} from {MODELS_DIR} (downloaded the first time, ~15 GB)..."))
         # Tencent telecharge tout le dossier ; on saute unet/*.safetensors (3,7 Go) que le code
         # n'utilise pas (il charge unet/diffusion_pytorch_model.bin)
-        from huggingface_hub import snapshot_download
-        from huggingface_hub.file_download import are_symlinks_supported
-        # Bug huggingface_hub : ce test, fait pendant le telechargement en parallele, laisse d'autres fils
-        # tenter des liens symboliques que Windows refuse (WinError 1314). Le faire d'abord, seul.
-        are_symlinks_supported()
-        for attempt in range(1, 4):  # une coupure reseau ne doit pas faire tout echouer ; reprend ou il en etait
-            try:
-                path = snapshot_download(PAINT_KEY[0],
-                                         allow_patterns=["hunyuan3d-delight-v2-0/*", f"{PAINT_KEY[1]}/*"],
-                                         ignore_patterns=[f"{PAINT_KEY[1]}/unet/*.safetensors"])
-                break
-            except Exception as e:
-                print(f"[!] Telechargement du modele de texture interrompu (essai {attempt}/3) : {e}")
-                if attempt == 3:
-                    raise RuntimeError("telechargement du modele de texture impossible "
-                                       "(verifie la connexion internet)") from e
-                time.sleep(5)
+        path = modeles.telecharge(PAINT_KEY[0], ["hunyuan3d-delight-v2-0/*", f"{PAINT_KEY[1]}/*"], [f"{PAINT_KEY[1]}/unet/*.safetensors"])
         pipe = Hunyuan3DPaintPipeline.from_pretrained(path, subfolder=PAINT_KEY[1])
         pipe.models["multiview_model"] = VuesAgrandies(pipe.models["multiview_model"], pipe.models["delight_model"],
                                                        os.path.join(MODELS_DIR, "realesrgan"), DEVICE)
         _paint["pipe"] = pipe
     else:
         _paint_to(DEVICE)
-    print(f"[*] Modele de texture pret en {time.time() - t:.0f} s")
+    print(tr("[*] Modele de texture pret en", "[*] Texture model ready in") + f" {time.time() - t:.0f} s")
     _active["key"] = PAINT_KEY
     return _paint["pipe"]
+
+
+def build_on_gpu(config, **kwargs):
+    """Construit chaque reseau directement sur le GPU en fp16 : sur le processeur en fp32, c'etait le plus long du chargement."""
+    if not issubclass(shape_pipelines.get_obj_from_str(config["target"]), torch.nn.Module):
+        return _build(config, **kwargs)
+    before = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float16)
+    try:
+        with torch.device(DEVICE):
+            return _build(config, **kwargs)
+    finally:
+        torch.set_default_dtype(before)
+
+
+_build, shape_pipelines.instantiate_from_config = shape_pipelines.instantiate_from_config, build_on_gpu
 
 
 def get_pipeline(key):
@@ -233,18 +234,18 @@ def get_pipeline(key):
         t = time.time()
         _cache[key].to(DEVICE)
         _cache.move_to_end(key)
-        print(f"[*] {key[1]} remis sur le GPU en {time.time() - t:.1f} s")
+        print(f"[*] {key[1]} " + tr("remis sur le GPU en", "moved back to the GPU in") + f" {time.time() - t:.1f} s")
     else:
         t = time.time()
-        print(f"[*] Chargement de {key[0]}/{key[1]} depuis {MODELS_DIR} "
-              "(telechargement au premier usage)...")
+        print(tr(f"[*] Chargement de {key[0]}/{key[1]} depuis {MODELS_DIR} (telechargement au premier usage)...",
+                 f"[*] Loading {key[0]}/{key[1]} from {MODELS_DIR} (downloaded the first time)..."))
         pipe = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(
-            key[0], subfolder=key[1], use_safetensors=True, device=DEVICE)
+            modeles.forme(key), subfolder=key[1], use_safetensors=True, device=DEVICE)
         pipe.enable_flashvdm()
         _cache[key] = pipe
         while len(_cache) > MAX_CACHED:
             _cache.popitem(last=False)
-        print(f"[*] Modele pret en {time.time() - t:.0f} s")
+        print(tr("[*] Modele pret en", "[*] Model ready in") + f" {time.time() - t:.0f} s")
     _active["key"] = key
     return _cache[key]
 
@@ -255,7 +256,7 @@ def preprocess(views: dict, force_rembg: bool) -> dict:
     par exemple), u2net prend le relais."""
     todo = [k for k, v in views.items() if force_rembg or v.mode != "RGBA" or v.getextrema()[3][0] >= 250]
     cut = {}
-    for name in ("bria-rmbg", "u2net") if todo else ():
+    for name in (modeles.DETOURAGE, "u2net") if todo else ():
         try:
             release_gpu()
             session = new_session(name, providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
@@ -263,7 +264,7 @@ def preprocess(views: dict, force_rembg: bool) -> dict:
                 cut[k] = remove(views[k].convert("RGB"), session=session, bgcolor=[255, 255, 255, 0])
             break
         except Exception as e:
-            print(f"[!] Detourage {name} en echec : {type(e).__name__}: {str(e)[:200]}")
+            print(tr(f"[!] Detourage {name} en echec : ", f"[!] Background removal with {name} failed: ") + f"{type(e).__name__}: {str(e)[:200]}")
             if name == "u2net":
                 raise
         finally:
@@ -314,26 +315,27 @@ def warmup():
             with torch.inference_mode():
                 pipe(image=dummy, num_inference_steps=8, octree_resolution=256, num_chunks=200000,
                      output_type="trimesh")
-            print(f"[*] Logiciel pret (prechauffe en {time.time() - t:.0f} s)")
+            print(tr("[*] Logiciel pret (prechauffe en", "[*] Facette is ready (warmed up in") + f" {time.time() - t:.0f} s)")
     except Exception as e:  # la prechauffe ne doit jamais empecher le lancement
-        print(f"[!] Prechauffe ignoree : {e}")
+        print(tr("[!] Prechauffe ignoree :", "[!] Warm-up skipped:"), e)
 
 
 @torch.inference_mode()
 @counted
 def generate(image, left, back, right, force_rembg, mode, steps, guidance, octree, max_faces, seed,
              texture, delight, fmt, front_left=None, back_left=None, back_right=None, front_right=None, top=None, bottom=None,
-             symmetry=True, details=1.25, cameras=None, polish=1., refine=True, print_height=100, print_machine="Filament",
+             symmetry=True, details=1.25, cameras=None, polish=1., refine=True, print_height=100, print_machine="Filament",  # une cle de MACHINES
              progress=gr.Progress()):
     if image is None:
-        raise gr.Error("Ajoute d'abord une image (vue avant).")
+        raise gr.Error(tr("Ajoute d'abord une image (vue avant).", "Add a picture first (front view)."))
     if texture and DEVICE != "cuda":
-        raise gr.Error("Les textures demandent une carte graphique CUDA : decoche \"Textures\".")
+        raise gr.Error(tr("Les textures demandent une carte graphique CUDA : decoche \"Textures\".",
+                          "Textures need a CUDA graphics card: untick \"Textures\"."))
     times = {}
     t0 = t = time.time()
-    progress(0.02, desc="En attente du GPU / prechauffage")
+    progress(0.02, desc=tr("En attente du GPU / prechauffage", "Waiting for the GPU / warming up"))
     with _lock:
-        progress(0.05, desc="Suppression de l'arriere-plan")
+        progress(0.05, desc=tr("Suppression de l'arriere-plan", "Removing the background"))
         given = {"front": image, "left": left, "back": back, "right": right}
         if mode == FIDELITE:  # les autres modes ne connaissent que les 4 vues principales
             given.update(front_left=front_left, back_left=back_left, back_right=back_right, front_right=front_right,
@@ -343,13 +345,13 @@ def generate(image, left, back, right, force_rembg, mode, steps, guidance, octre
         views = {k: v for k, v in everything.items() if k in ("front", "left", "back", "right")}
         img, extra = views["front"], {k: v for k, v in views.items() if k != "front"}
         multiview = bool(extra)
-        times["fond"] = time.time() - t; t = time.time()
+        times[tr("fond", "background")] = time.time() - t; t = time.time()
 
-        progress(0.15, desc="Chargement du modele" + (" multi-vues" if multiview else ""))
+        progress(0.15, desc=tr("Chargement du modele", "Loading the model"))
         pipe = get_pipeline(MODES[mode][1 if multiview else 0])
-        times["modele"] = time.time() - t; t = time.time()
+        times[tr("modele", "model")] = time.time() - t; t = time.time()
 
-        progress(0.3, desc="Generation de la forme 3D")
+        progress(0.3, desc=tr("Generation de la forme 3D", "Making the 3D shape"))
 
         def shape(pipe, cond):
             return pipe(image=cond, num_inference_steps=int(steps), guidance_scale=float(guidance),
@@ -378,7 +380,8 @@ def generate(image, left, back, right, force_rembg, mode, steps, guidance, octre
                 try:
                     measured = make(True)
                 except fidelite.CotesInverses:  # forme faite avec les cotes a l'envers : il peut y manquer une patte
-                    progress(0.4, desc="Gauche et droite etaient inversees : la forme est refaite dans le bon sens")
+                    progress(0.4, desc=tr("Gauche et droite etaient inversees : la forme est refaite dans le bon sens",
+                                               "Left and right were swapped: making the shape again the right way round"))
                     everything = fidelite.echange(everything)
                     views = {k: v for k, v in everything.items() if k in ("front", "left", "back", "right")}
                     extra = {k: v for k, v in views.items() if k != "front"}
@@ -387,19 +390,20 @@ def generate(image, left, back, right, force_rembg, mode, steps, guidance, octre
                     measured = make(False)
                     measured["cotes_echanges"] = True
                 if polish > 0:
-                    progress(0.96, desc="Polissage")
+                    progress(0.96, desc=tr("Polissage", "Smoothing"))
                     try:  # une panne du polissage ne fait pas perdre le modele
                         smooth = faithful[:-4] + "_poli.glb"
                         strength = float(polish)
                         if measured.get("affinage", {}).get("garde"):  # surface deja propre : a pleine force, trous et rivets s'effacent
                             strength *= .25
                         polissage.polit(faithful, smooth, strength)
-                        unpolished, faithful, polished = faithful, smooth, f"\nPolissage : force {strength:g}"
+                        unpolished, faithful, polished = faithful, smooth, tr("\nPolissage : force", "\nSmoothing: strength") + f" {strength:g}"
                     except Exception as e:
                         traceback.print_exc()
-                        polished = f"\n[!] Polissage en echec, modele rendu sans polissage. Cause : {str(e)[:200]}"
+                        polished = tr("\n[!] Polissage en echec, modele rendu sans polissage. Cause : ",
+                                      "\n[!] Smoothing failed, the model is given without it. Cause: ") + str(e)[:200]
                     torch.cuda.empty_cache()
-            print(f"[*] Fidelite maximale : {measured}")
+            print(tr("[*] Fidelite maximale :", "[*] Maximum fidelity:"), measured)
             mesh = trimesh.load(faithful, force="mesh", process=False)
             if not texture:
                 mesh.visual = trimesh.visual.ColorVisuals()
@@ -408,28 +412,28 @@ def generate(image, left, back, right, force_rembg, mode, steps, guidance, octre
             if faithful and os.path.exists(faithful):
                 os.remove(faithful)
             faithful, faithful_error, unpolished = None, f"{type(e).__name__}: {e}", None
-        times["fidelite"] = time.time() - t
+        times[tr("fidelite", "fidelity")] = time.time() - t
 
     if faithful is None:
-        progress(0.5 if texture else 0.85, desc="Nettoyage du maillage")
+        progress(0.5 if texture else 0.85, desc=tr("Nettoyage du maillage", "Cleaning the mesh"))
         mesh = degenerate(floater(mesh))
     # la texturation (depliage UV) est tres lente sur un maillage trop dense
     limit = int(max_faces) if max_faces else (TEXTURE_FACES if texture else 0)
     if faithful is None and limit and len(mesh.faces) > limit:
-        progress(0.55 if texture else 0.9, desc="Simplification du maillage")
+        progress(0.55 if texture else 0.9, desc=tr("Simplification du maillage", "Simplifying the mesh"))
         mesh = reducer(mesh, max_facenum=limit)
 
     tex_error = ""
     if texture and faithful is None:
         t = time.time()
-        progress(0.6, desc="Texturation (couleurs) - en attente du GPU")
+        progress(0.6, desc=tr("Texturation (couleurs) - en attente du GPU", "Texturing (colours) - waiting for the GPU"))
         plain = mesh.copy()  # la texturation modifie le maillage : copie pour garder la forme si elle echoue
         try:
             with _lock:
-                progress(0.62, desc="Chargement du modele de texture (1re fois : telechargement)")
+                progress(0.62, desc=tr("Chargement du modele de texture (1re fois : telechargement)", "Loading the texture model (first time: download)"))
                 paint = get_paint_pipeline()
                 paint.models["delight_model"].enabled = bool(delight)
-                progress(0.65, desc="Texturation (couleurs)")
+                progress(0.65, desc=tr("Texturation (couleurs)", "Texturing (colours)"))
                 mesh = paint(mesh, image=[img, *extra.values()])  # toutes les vues, comme l'exemple de Tencent
         except Exception as e:  # on rend quand meme la forme, sans couleurs
             traceback.print_exc()
@@ -457,12 +461,12 @@ def generate(image, left, back, right, force_rembg, mode, steps, guidance, octre
         os.makedirs(folder, exist_ok=True)
         out_path = os.path.join(folder, f"modele_{stamp}.obj")
         mesh.export(out_path, mtl_name=f"modele_{stamp}.mtl")
-        note = "\nOBJ : garde le dossier entier (.obj + .mtl + .png)"
+        note = tr("\nOBJ : garde le dossier entier (.obj + .mtl + .png)", "\nOBJ: keep the whole folder (.obj + .mtl + .png)")
     elif texture and ext == "ply":  # PLY : texture convertie en couleurs par sommet
         colored = mesh.copy()
         colored.visual = mesh.visual.to_color()
         colored.export(out_path)
-        note = "\nPLY : couleurs par sommet (moins fines que la texture du GLB)"
+        note = tr("\nPLY : couleurs par sommet (moins fines que la texture du GLB)", "\nPLY: one colour per vertex (less fine than the GLB texture)")
     elif ext == "glb":
         write_glb(out_path)
     elif ext != "stl":
@@ -472,58 +476,69 @@ def generate(image, left, back, right, force_rembg, mode, steps, guidance, octre
         preview = os.path.join(tempfile.gettempdir(), f"apercu_{stamp}.glb")
         write_glb(preview)
     if ext == "stl":  # une panne de la preparation ne fait pas perdre le modele
-        progress(0.97, desc="Preparation pour l'impression 3D")
+        progress(0.97, desc=tr("Preparation pour l'impression 3D", "Getting the model ready for 3D printing"))
         try:
-            note = "\n" + impression.texte(impression.prepare(preview, out_path, float(print_height), print_machine.lower()))
+            note = "\n" + impression.texte(impression.prepare(preview, out_path, float(print_height), MACHINES[print_machine]))
         except Exception as e:
             traceback.print_exc()
             mesh.export(out_path)
-            note = f"\n[!] Preparation pour l'impression en echec, STL brut. Cause : {str(e)[:200]}"
+            note = tr("\n[!] Preparation pour l'impression en echec, STL brut. Cause : ",
+                      "\n[!] Preparation for printing failed, this is the raw STL. Cause: ") + str(e)[:200]
         if texture:
-            note += "\nSTL : ce format ne garde pas les couleurs (seulement la forme)"
+            note += tr("\nSTL : ce format ne garde pas les couleurs (seulement la forme)", "\nSTL: this format has no colours (only the shape)")
     raw = preview if preview.endswith(".glb") else None  # ce que le bouton "Polir" reprendra
     if unpolished:
         if texture:
             raw = os.path.join(OUTPUT_DIR, f"modele_{stamp}_non_poli.glb")
             shutil.copyfile(unpolished, raw)
-            polished += f" - version non polie gardee : {raw}"
+            polished += tr(" - version non polie gardee :", " - unsmoothed version kept:") + f" {raw}"
         os.remove(unpolished)
     times["export"] = time.time() - t
 
     others = [VIEW_NAMES[k] for k in (everything if faithful else views) if k != "front"]
-    vues = "avant + " + ", ".join(others) if others else "avant seule"
+    vues = tr("avant + ", "front + ") + ", ".join(others) if others else tr("avant seule", "front only")
     detail = " | ".join(f"{k} {v:.1f}s" for k, v in times.items())
-    info = (f"Termine en {time.time() - t0:.1f} s  ({detail})\n"
-            f"Vues : {vues} - {len(mesh.vertices):,} sommets, {len(mesh.faces):,} triangles"
-            f" - textures : {'oui' if texture else 'non'}\n"
-            f"Fichier : {out_path}{note}")
+    done = time.time() - t0
+    info = tr(f"Termine en {done:.1f} s  ({detail})\n"
+              f"Vues : {vues} - {len(mesh.vertices):,} sommets, {len(mesh.faces):,} triangles - textures : {'oui' if texture else 'non'}\n"
+              f"Fichier : {out_path}{note}",
+              f"Done in {done:.1f} s  ({detail})\n"
+              f"Views: {vues} - {len(mesh.vertices):,} vertices, {len(mesh.faces):,} triangles - textures: {'yes' if texture else 'no'}\n"
+              f"File: {out_path}{note}")
     if faithful:
-        info += (f"\nFidelite : contour identique a {np.mean(list(measured['contours'].values())):.1%}, "
-                 f"{measured['part_photo']:.0%} de la surface coloree directement avec "
-                 f"{'tes images' if others else 'ton image'}")
+        same = np.mean(list(measured["contours"].values()))
+        info += tr(f"\nFidelite : contour identique a {same:.1%}, {measured['part_photo']:.0%} de la surface coloree directement avec "
+                   f"{'tes images' if others else 'ton image'}",
+                   f"\nFidelity: outline {same:.1%} identical, {measured['part_photo']:.0%} of the surface coloured directly from "
+                   f"{'your pictures' if others else 'your picture'}")
         if measured.get("appareils_connus"):
-            info += "\nPhotos prises par l'appli : positions exactes utilisees"
+            info += tr("\nPhotos prises par l'appli : positions exactes utilisees", "\nPhotos taken by the app: exact positions used")
         if measured.get("vues_ignorees"):
-            info += ("\n[!] Vues non utilisees, leur contour ne correspond pas a l'objet : "
+            info += (tr("\n[!] Vues non utilisees, leur contour ne correspond pas a l'objet : ",
+                        "\n[!] Views not used, their outline does not match the object: ")
                      + ", ".join(VIEW_NAMES[k] for k in measured["vues_ignorees"]))
         if measured.get("cotes_echanges"):
-            info += "\nLes vues gauche et droite etaient inversees : corrige automatiquement"
+            info += tr("\nLes vues gauche et droite etaient inversees : corrige automatiquement",
+                       "\nThe left and right views were swapped: fixed automatically")
         refined = measured.get("affinage")
         if refined and refined["garde"]:
-            info += f"\nRelief refait par Direct3D-V3 en {refined['secondes']} s, d'apres {len(refined['vues'])} image(s)"
+            info += tr(f"\nRelief refait par Direct3D-V3 en {refined['secondes']} s, d'apres {len(refined['vues'])} image(s)",
+                       f"\nRelief redone by Direct3D-V3 in {refined['secondes']} s, from {len(refined['vues'])} picture(s)")
         elif refined:
-            info += ("\n[!] Relief de Direct3D-V3 ecarte : "
-                     + (refined.get("erreur") or "il s'eloignait du contour des images") + ". Le modele d'avant est garde")
+            info += (tr("\n[!] Relief de Direct3D-V3 ecarte : ", "\n[!] Relief from Direct3D-V3 rejected: ")
+                     + (refined.get("erreur") or tr("il s'eloignait du contour des images", "it moved away from the outline of the pictures"))
+                     + tr(". Le modele d'avant est garde", ". The previous model is kept"))
         info += polished
         os.remove(faithful)
     if unused:
-        info += "\nLes diagonales, le dessus et le dessous ne servent qu'en mode Fidelite maximale : non utilises ici"
+        info += tr("\nLes diagonales, le dessus et le dessous ne servent qu'en mode Fidelite maximale : non utilises ici",
+                   "\nDiagonal, top and bottom views only work in Maximum fidelity mode: not used here")
     if faithful_error:
-        info += (f"\n[!] Fidelite maximale en echec, modele fait en mode Qualite. Cause : {faithful_error[:300]}"
-                 "\n    (detail dans la fenetre noire, ou dans le journal de Facette.exe : %LOCALAPPDATA%\\Facette\\journal.txt)")
+        info += tr("\n[!] Fidelite maximale en echec, modele fait en mode Qualite. Cause : ",
+                   "\n[!] Maximum fidelity failed, the model was made in Quality mode. Cause: ") + faithful_error[:300] + SEE_LOG
     if tex_error:
-        info += (f"\n[!] Textures en echec, modele exporte sans couleurs. Cause : {tex_error[:300]}"
-                 "\n    (detail dans la fenetre noire, ou dans le journal de Facette.exe : %LOCALAPPDATA%\\Facette\\journal.txt ; relance la generation pour reessayer)")
+        info += (tr("\n[!] Textures en echec, modele exporte sans couleurs. Relance la generation pour reessayer. Cause : ",
+                    "\n[!] Texturing failed, the model has no colours. Start again to retry. Cause: ") + tex_error[:300] + SEE_LOG)
     return img, preview, out_path, info, raw
 
 
@@ -532,23 +547,25 @@ def polish_model(other, force, last, progress=gr.Progress()):
     """Bouton "Polir" : le dernier modele genere, ou un autre fichier GLB. Ecrit un nouveau fichier, n'en modifie aucun."""
     source = other or last
     if not source or not os.path.exists(source):
-        raise gr.Error("Genere d'abord un modele, ou choisis un fichier GLB a polir.")
+        raise gr.Error(tr("Genere d'abord un modele, ou choisis un fichier GLB a polir.", "Make a model first, or choose a GLB file to smooth."))
     if not source.lower().endswith(".glb"):
-        raise gr.Error("Le polissage ne lit que les fichiers GLB.")
+        raise gr.Error(tr("Le polissage ne lit que les fichiers GLB.", "Smoothing only reads GLB files."))
     t0 = time.time()
     name = os.path.splitext(os.path.basename(source))[0].replace("_non_poli", "")
     out_path = os.path.join(OUTPUT_DIR, f"{name}_poli_{time.strftime('%Y%m%d_%H%M%S')}.glb")
-    progress(0.1, desc="En attente du GPU")
+    progress(0.1, desc=tr("En attente du GPU", "Waiting for the GPU"))
     with _lock:
-        progress(0.3, desc="Polissage")
+        progress(0.3, desc=tr("Polissage", "Smoothing"))
         try:
             report = polissage.polit(source, out_path, float(force))
         except (ValueError, KeyError, IndexError) as e:
-            raise gr.Error(f"Ce fichier ne peut pas etre poli : {e}")
+            raise gr.Error(tr("Ce fichier ne peut pas etre poli : ", "This file cannot be smoothed: ") + str(e))
         finally:
             if DEVICE == "cuda":
                 torch.cuda.empty_cache()
-    return out_path, out_path, f"Poli en {time.time() - t0:.0f} s (force {force:g}) : {report}\nFichier : {out_path}"
+    done = time.time() - t0
+    return out_path, out_path, tr(f"Poli en {done:.0f} s (force {force:g}) : {report}\nFichier : {out_path}",
+                                  f"Smoothed in {done:.0f} s (strength {force:g}): {report}\nFile: {out_path}")
 
 
 @counted
@@ -556,40 +573,45 @@ def print_model(other, height, machine, last, progress=gr.Progress()):
     """Bouton "Preparer pour l'impression" : le dernier modele genere, ou un autre fichier GLB. Ecrit un STL, ne modifie rien."""
     source = other or last
     if not source or not os.path.exists(source):
-        raise gr.Error("Genere d'abord un modele, ou choisis un fichier GLB a imprimer.")
+        raise gr.Error(tr("Genere d'abord un modele, ou choisis un fichier GLB a imprimer.", "Make a model first, or choose a GLB file to print."))
     if not source.lower().endswith(".glb"):
-        raise gr.Error("La preparation ne lit que les fichiers GLB.")
+        raise gr.Error(tr("La preparation ne lit que les fichiers GLB.", "Only GLB files can be prepared."))
     t0 = time.time()
     name = os.path.splitext(os.path.basename(source))[0].replace("_non_poli", "")
     out_path = os.path.join(OUTPUT_DIR, f"{name}_impression_{time.strftime('%Y%m%d_%H%M%S')}.stl")
     try:
-        report = impression.prepare(source, out_path, float(height), machine.lower(), suivi=lambda part, texte: progress(part, desc=texte))
+        report = impression.prepare(source, out_path, float(height), MACHINES[machine], suivi=lambda part, texte: progress(part, desc=texte))
     except Exception as e:
         traceback.print_exc()
-        raise gr.Error(f"Ce fichier ne peut pas etre prepare : {str(e)[:200]}")
-    return out_path, f"Pret a imprimer en {time.time() - t0:.0f} s\n{impression.texte(report)}\nFichier : {out_path}"
+        raise gr.Error(tr("Ce fichier ne peut pas etre prepare : ", "This file cannot be prepared: ") + str(e)[:200])
+    done = time.time() - t0
+    return out_path, tr(f"Pret a imprimer en {done:.0f} s\n{impression.texte(report)}\nFichier : {out_path}",
+                        f"Ready to print in {done:.0f} s\n{impression.texte(report)}\nFile: {out_path}")
 
 
-VIEW_NAMES = {"front": "avant", "left": "gauche", "back": "arriere", "right": "droite", "front_left": "avant gauche",
-              "back_left": "arriere gauche", "back_right": "arriere droite", "front_right": "avant droite",
-              "top": "dessus", "bottom": "dessous"}
-
-
-PHOTO_COUNTS = {"8 photos (tout autour)": 8, "10 photos (+ dessus et dessous)": 10}
-FRONTS = {"Automatique": None, "Tourner de 90 deg": 90, "Tourner de 180 deg": 180, "Tourner de 270 deg": 270, "Tel quel": 0}
+SEE_LOG = tr("\n    (detail dans la fenetre noire, ou dans le journal de Facette.exe : donnees\\journal.txt)",
+             "\n    (details in the black window, or in the log of Facette.exe: donnees\\journal.txt)")
+VIEW_NAMES = {"front": tr("avant", "front"), "left": tr("gauche", "left"), "back": tr("arriere", "back"), "right": tr("droite", "right"),
+              "front_left": tr("avant gauche", "front left"), "back_left": tr("arriere gauche", "back left"),
+              "back_right": tr("arriere droite", "back right"), "front_right": tr("avant droite", "front right"),
+              "top": tr("dessus", "top"), "bottom": tr("dessous", "bottom")}
+# ce qui est affiche -> ce que le reste du code attend
+MACHINES = {"Filament": "filament", tr("Resine", "Resin"): "resine"}
+PHOTO_COUNTS = {tr("8 photos (tout autour)", "8 photos (all around)"): 8, tr("10 photos (+ dessus et dessous)", "10 photos (+ top and bottom)"): 10}
+FRONTS = {tr("Automatique", "Automatic"): None, **{tr(f"Tourner de {a} deg", f"Turn by {a} deg"): a for a in (90, 180, 270)}, tr("Tel quel", "As it is"): 0}
 
 
 def take_photos(link, front, number, progress=gr.Progress()):
     """Photographie le modele d'un lien Sketchfab ou d'un fichier 3D, et remplit les cases des vues."""
     try:
-        progress(0.02, desc="En attente du GPU")
+        progress(0.02, desc=tr("En attente du GPU", "Waiting for the GPU"))
         with _lock:
             release_gpu()
             photos, cameras = liens.captures(link, FRONTS[front], suivi=lambda part, texte: progress(part, desc=texte),
                                              nombre=PHOTO_COUNTS[number], note=lambda texte: gr.Info(texte, duration=20))
     except Exception as e:
         traceback.print_exc()
-        raise gr.Error(f"Photos impossibles : {str(e)[:300]}")
+        raise gr.Error(tr("Photos impossibles : ", "Could not take the photos: ") + str(e)[:300])
     # la position exacte de chaque photo accompagne les images : le modele en est bien plus precis
     return [photos.get(k) for k in VIEW_NAMES] + [{k: (liens.empreinte(photos[k]).tolist(), cameras[k]) for k in photos}]
 
@@ -620,106 +642,146 @@ def busy() -> bool:
 
 with gr.Blocks(title="Facette") as demo:
     with open(os.path.join(ROOT, "application", "marque.svg"), encoding="utf-8") as mark:
-        gr.HTML(f'<div class="facette">{mark.read()}<div><h1>Facette</h1><p>Tes photos deviennent un modele 3D, gratuitement et sur ton PC. '
-                "Pour un bon resultat : un seul objet entier, bien eclaire, sur un fond simple.</p>"
-                "<p>Version pour le reste du monde : la licence de Hunyuan3D-2 (Tencent) exclut l'Union europeenne, le Royaume-Uni "
-                "et la Coree du Sud. Projet independant, sans lien avec Tencent.</p></div></div>")
+        gr.HTML(f'<div class="facette">{mark.read()}<div><h1>Facette</h1>'
+                + tr("<p>Tes photos deviennent un modele 3D, gratuitement et sur ton PC. "
+                     "Pour un bon resultat : un seul objet entier, bien eclaire, sur un fond simple.</p>"
+                     "<p>Version pour le reste du monde : la licence de Hunyuan3D-2 (Tencent) exclut l'Union europeenne, le Royaume-Uni "
+                     "et la Coree du Sud. Projet independant, sans lien avec Tencent.</p>",
+                     "<p>Your photos become a 3D model, for free and on your own PC. "
+                     "For a good result: one whole object, well lit, on a plain background.</p>"
+                     "<p>Version for the rest of the world: the licence of Hunyuan3D-2 (Tencent) excludes the European Union, the United Kingdom "
+                     "and South Korea. Independent project, not affiliated with Tencent.</p>") + "</div></div>")
     gr.api(busy, api_name="occupe", queue=False)
     with gr.Row():
         with gr.Column():
-            gr.Markdown("**Deux facons de donner les photos** : 8 ou 10 prises toutes seules a partir d'un lien, "
-                        "ou 4 que tu mets toi-meme (avant, gauche, arriere, droite).")
-            with gr.Accordion("Avec un lien : 8 ou 10 photos automatiques", open=True):
-                gr.Markdown("Colle un lien **Sketchfab**, ou le chemin d'un fichier 3D de ton PC (GLB, OBJ, FBX, STL, PLY) : l'appli prend "
-                            "les photos et remplit les cases ci-dessous. Environ 1 minute, gratuit et sans compte. "
-                            "Les oeuvres privees, reservees ou marquees « NoAI » par leur auteur sont refusees. Pour un fichier, "
-                            "il te faut l'accord de l'auteur.")
-                link = gr.Textbox(label="Lien ou fichier", placeholder="https://sketchfab.com/3d-models/...")
-                photo_number = gr.Radio(list(PHOTO_COUNTS), value=list(PHOTO_COUNTS)[-1], label="Nombre de photos",
-                                        info="8 : presque aussi fidele, un peu plus rapide. 10 : si le dessus ou le dessous compte.")
+            gr.Markdown(tr("**Deux facons de donner les photos** : 8 ou 10 prises toutes seules a partir d'un lien, "
+                           "ou 4 que tu mets toi-meme (avant, gauche, arriere, droite).",
+                           "**Two ways to give the photos**: 8 or 10 taken automatically from a link, "
+                           "or 4 that you add yourself (front, left, back, right)."))
+            with gr.Accordion(tr("Avec un lien : 8 ou 10 photos automatiques", "With a link: 8 or 10 automatic photos"), open=True):
+                gr.Markdown(tr("Colle un lien **Sketchfab**, ou le chemin d'un fichier 3D de ton PC (GLB, OBJ, FBX, STL, PLY) : l'appli prend "
+                               "les photos et remplit les cases ci-dessous. Environ 1 minute, gratuit et sans compte. "
+                               "Les oeuvres privees, reservees ou marquees « NoAI » par leur auteur sont refusees. Pour un fichier, "
+                               "il te faut l'accord de l'auteur.",
+                               "Paste a **Sketchfab** link, or the path of a 3D file on your PC (GLB, OBJ, FBX, STL, PLY): the app takes "
+                               "the photos and fills the boxes below. About 1 minute, free, no account needed. "
+                               "Works that are private, reserved or marked \"NoAI\" by their author are refused. For a file, "
+                               "you need the author's permission."))
+                link = gr.Textbox(label=tr("Lien ou fichier", "Link or file"), placeholder="https://sketchfab.com/3d-models/...")
+                photo_number = gr.Radio(list(PHOTO_COUNTS), value=list(PHOTO_COUNTS)[-1], label=tr("Nombre de photos", "Number of photos"),
+                                        info=tr("8 : presque aussi fidele, un peu plus rapide. 10 : si le dessus ou le dessous compte.",
+                                                "8: almost as faithful, a little faster. 10: if the top or the bottom matters."))
                 with gr.Row():
-                    front_side = gr.Dropdown(list(FRONTS), value="Automatique", label="Cote pris comme face avant",
-                                             info="A changer si la vue avant n'est pas la bonne.")
-                    photo_btn = gr.Button("Prendre les photos")
-            gr.Markdown("**A la main : 4 photos**")
-            inp = gr.Image(label="Vue AVANT (obligatoire)", type="pil", image_mode="RGBA", format="png",
+                    front_side = gr.Dropdown(list(FRONTS), value=list(FRONTS)[0], label=tr("Cote pris comme face avant", "Side used as the front"),
+                                             info=tr("A changer si la vue avant n'est pas la bonne.", "Change it if the front view is wrong."))
+                    photo_btn = gr.Button(tr("Prendre les photos", "Take the photos"))
+            gr.Markdown(tr("**A la main : 4 photos**", "**By hand: 4 photos**"))
+            inp = gr.Image(label=tr("Vue AVANT (obligatoire)", "FRONT view (required)"), type="pil", image_mode="RGBA", format="png",
                            sources=["upload", "clipboard"])
-            with gr.Accordion("Gauche, arriere, droite - pour un arriere fidele", open=True):
-                gr.Markdown("Ajoute des photos du **meme objet**, tourne d'un quart de tour a chaque fois. **Case Gauche** : sur la "
-                            "photo, l'avant de l'objet (la tete d'un animal) est a gauche. **Case Droite** : il est a droite.")
+            with gr.Accordion(tr("Gauche, arriere, droite - pour un arriere fidele", "Left, back, right - for a faithful back"), open=True):
+                gr.Markdown(tr("Ajoute des photos du **meme objet**, tourne d'un quart de tour a chaque fois. **Case Gauche** : sur la "
+                               "photo, l'avant de l'objet (la tete d'un animal) est a gauche. **Case Droite** : il est a droite.",
+                               "Add photos of the **same object**, a quarter turn apart. **Left box**: in the photo, the front of the "
+                               "object (the head of an animal) points to the left. **Right box**: it points to the right."))
                 with gr.Row():
-                    v_left = gr.Image(label="Gauche (avant a gauche)", type="pil", image_mode="RGBA", format="png",
+                    v_left = gr.Image(label=tr("Gauche (avant a gauche)", "Left (front to the left)"), type="pil", image_mode="RGBA", format="png",
                                       sources=["upload", "clipboard"], height=215)
-                    v_back = gr.Image(label="ARRIERE", type="pil", image_mode="RGBA", format="png",
+                    v_back = gr.Image(label=tr("ARRIERE", "BACK"), type="pil", image_mode="RGBA", format="png",
                                       sources=["upload", "clipboard"], height=215)
-                    v_right = gr.Image(label="Droite (avant a droite)", type="pil", image_mode="RGBA", format="png",
+                    v_right = gr.Image(label=tr("Droite (avant a droite)", "Right (front to the right)"), type="pil", image_mode="RGBA", format="png",
                                        sources=["upload", "clipboard"], height=215)
             more = []
-            with gr.Accordion("Diagonales, dessus, dessous (Fidelite maximale) - remplies par le lien, facultatif a la main", open=False,
+            with gr.Accordion(tr("Diagonales, dessus, dessous (Fidelite maximale) - remplies par le lien, facultatif a la main",
+                                 "Diagonals, top, bottom (Maximum fidelity) - filled by the link, optional by hand"), open=False,
                               visible=FIDELITE in MODES):
-                gr.Markdown("Elles precisent les zones que les 4 vues montrent mal. Meme objet, meme pose, meme eclairage. "
-                            "Tourne l'objet dans le meme sens que pour les vues ci-dessus : 45, 135, 225 et 315 deg.")
+                gr.Markdown(tr("Elles precisent les zones que les 4 vues montrent mal. Meme objet, meme pose, meme eclairage. "
+                               "Tourne l'objet dans le meme sens que pour les vues ci-dessus : 45, 135, 225 et 315 deg.",
+                               "They help with the areas that the 4 views do not show well. Same object, same pose, same light. "
+                               "Turn the object the same way as for the views above: 45, 135, 225 and 315 deg."))
                 for row in (("front_left", "back_left", "back_right"), ("front_right", "top", "bottom")):
                     with gr.Row():
                         for k in row:
                             more.append(gr.Image(label=VIEW_NAMES[k].capitalize(), type="pil", image_mode="RGBA", format="png",
                                                  sources=["upload", "clipboard"], height=215))
             mode = gr.Radio(list(MODES), value=DEFAULT_MODE, label="Mode",
-                            info="Fidelite maximale : le modele est sculpte puis colore pour coller a ton image. Plus long. "
-                                 "Les autres modes donnent un apercu rapide." if FIDELITE in MODES else None)
-            texture = gr.Checkbox(value=True, label="Textures (couleurs de l'objet)",
-                                  info="Ajoute du temps de calcul ; la 1re fois, telecharge le modele de texture (~15 Go).")
-            with gr.Accordion("Options avancees", open=False):
-                rm_bg = gr.Checkbox(label="Forcer la suppression de l'arriere-plan "
-                                          "(sinon : automatique si l'image n'est pas deja detouree)", value=False)
-                steps = gr.Slider(1, 100, value=MODES[DEFAULT_MODE][2], step=1, label="Etapes de generation")
-                guidance = gr.Slider(1, 15, value=5.0, step=0.5, label="Fidelite a l'image (guidance)")
+                            info=tr("Fidelite maximale : le modele est sculpte puis colore pour coller a ton image. Plus long. "
+                                    "Les autres modes donnent un apercu rapide.",
+                                    "Maximum fidelity: the model is sculpted, then coloured, to match your picture. Slower. "
+                                    "The other modes give a quick preview.") if FIDELITE in MODES else None)
+            texture = gr.Checkbox(value=True, label=tr("Textures (couleurs de l'objet)", "Textures (colours of the object)"),
+                                  info=tr("Ajoute du temps de calcul ; la 1re fois, telecharge le modele de texture (~15 Go).",
+                                          "Takes longer; the first time, downloads the texture model (~15 GB)."))
+            with gr.Accordion(tr("Options avancees", "Advanced options"), open=False):
+                rm_bg = gr.Checkbox(label=tr("Forcer la suppression de l'arriere-plan (sinon : automatique si l'image n'est pas deja detouree)",
+                                             "Always remove the background (otherwise: only if the picture still has one)"), value=False)
+                steps = gr.Slider(1, 100, value=MODES[DEFAULT_MODE][2], step=1, label=tr("Etapes de generation", "Generation steps"))
+                guidance = gr.Slider(1, 15, value=5.0, step=0.5, label=tr("Fidelite a l'image (guidance)", "Faithfulness to the picture (guidance)"))
                 octree = gr.Slider(256, 512, value=384, step=64,
-                                   label="Resolution du maillage (plus haut = plus de details)")
+                                   label=tr("Resolution du maillage (plus haut = plus de details)", "Mesh resolution (higher = more details)"))
                 max_faces = gr.Slider(0, 400000, value=0, step=10000,
-                                      label="Limite de triangles (0 = automatique : 400 000 en fidelite maximale, "
-                                            "100 000 avec textures, sinon aucune)")
-                seed = gr.Number(value=1234, precision=0, label="Graine (change-la pour une autre variante)")
-                delight = gr.Checkbox(value=False, label="Retirer les reflets et ombres de l'image",
-                                      info="Couleurs neutres, a re-eclairer dans un jeu. Efface le metal et les details fins. "
-                                           "Sans effet en fidelite maximale.")
-                symmetry = gr.Checkbox(value=True, visible=FIDELITE in MODES, label="Symetrie gauche-droite (fidelite maximale)",
-                                       info="Seulement si l'objet est symetrique, et seulement la ou les deux cotes se "
-                                            "ressemblent : une epee ou un sac d'un seul cote n'est pas touche.")
+                                      label=tr("Limite de triangles (0 = automatique : 400 000 en fidelite maximale, "
+                                               "100 000 avec textures, sinon aucune)",
+                                               "Triangle limit (0 = automatic: 400,000 in maximum fidelity, "
+                                               "100,000 with textures, otherwise none)"))
+                seed = gr.Number(value=1234, precision=0, label=tr("Graine (change-la pour une autre variante)", "Seed (change it for another variant)"))
+                delight = gr.Checkbox(value=False, label=tr("Retirer les reflets et ombres de l'image", "Remove highlights and shadows from the picture"),
+                                      info=tr("Couleurs neutres, a re-eclairer dans un jeu. Efface le metal et les details fins. "
+                                              "Sans effet en fidelite maximale.",
+                                              "Neutral colours, to be lit again in a game. Erases metal and fine details. "
+                                              "No effect in maximum fidelity."))
+                symmetry = gr.Checkbox(value=True, visible=FIDELITE in MODES,
+                                       label=tr("Symetrie gauche-droite (fidelite maximale)", "Left-right symmetry (maximum fidelity)"),
+                                       info=tr("Seulement si l'objet est symetrique, et seulement la ou les deux cotes se "
+                                               "ressemblent : une epee ou un sac d'un seul cote n'est pas touche.",
+                                               "Only if the object is symmetrical, and only where both sides look alike: "
+                                               "a sword or a bag on one side is left alone."))
                 details = gr.Slider(0, 2, value=1.25, step=0.25, visible=FIDELITE in MODES,
-                                    label="Details sculptes d'apres l'image (fidelite maximale, 0 = aucun)")
+                                    label=tr("Details sculptes d'apres l'image (fidelite maximale, 0 = aucun)",
+                                             "Details carved from the picture (maximum fidelity, 0 = none)"))
                 polish = gr.Slider(0, 2, value=1, step=0.25, visible=FIDELITE in MODES,
-                                   label="Polissage (fidelite maximale, 0 = aucun)",
-                                   info="Enleve le grain et les micro-bosses, garde les rivets, les trous et les aretes. "
-                                        "La version non polie est gardee a cote.")
+                                   label=tr("Polissage (fidelite maximale, 0 = aucun)", "Smoothing (maximum fidelity, 0 = none)"),
+                                   info=tr("Enleve le grain et les micro-bosses, garde les rivets, les trous et les aretes. "
+                                           "La version non polie est gardee a cote.",
+                                           "Removes grain and tiny bumps, keeps rivets, holes and edges. "
+                                           "The unsmoothed version is kept next to it."))
                 refine = gr.Checkbox(value=not affinage.manque(), interactive=not affinage.manque(), visible=FIDELITE in MODES,
-                                     label="Relief refait par Direct3D-V3 (fidelite maximale, + 3 a 10 min)",
-                                     info="Trous, rivets et bords plus nets. Sert a partir de deux images ; plus il y a de vues droites "
-                                          "(avant, arriere, cotes, dessus), plus c'est fidele." if not affinage.manque() else
-                                          f"Indisponible : {affinage.manque()}")
-            fmt = gr.Radio(["GLB", "OBJ", "STL", "PLY"], value="GLB", label="Format d'export",
-                           info="STL = impression 3D (piece etanche, reglages a droite) ; GLB/OBJ = Blender, Unity, etc.")
-            btn = gr.Button("Generer le modele 3D", variant="primary")
+                                     label=tr("Relief refait par Direct3D-V3 (fidelite maximale, + 3 a 10 min)",
+                                              "Relief redone by Direct3D-V3 (maximum fidelity, + 3 to 10 min)"),
+                                     info=tr("Trous, rivets et bords plus nets. Sert a partir de deux images ; plus il y a de vues droites "
+                                             "(avant, arriere, cotes, dessus), plus c'est fidele.",
+                                             "Sharper holes, rivets and edges. Works from two pictures up; the more straight views "
+                                             "(front, back, sides, top), the more faithful it is.") if not affinage.manque() else
+                                          tr("Indisponible : ", "Unavailable: ") + affinage.manque())
+            fmt = gr.Radio(["GLB", "OBJ", "STL", "PLY"], value="GLB", label=tr("Format d'export", "Export format"),
+                           info=tr("STL = impression 3D (piece etanche, reglages a droite) ; GLB/OBJ = Blender, Unity, etc.",
+                                   "STL = 3D printing (watertight part, settings on the right); GLB/OBJ = Blender, Unity, etc."))
+            btn = gr.Button(tr("Generer le modele 3D", "Make the 3D model"), variant="primary")
         with gr.Column():
-            processed_img = gr.Image(label="Image pretraitee", interactive=False, height=220)
-            viewer = gr.Model3D(label="Apercu 3D (clic + glisser pour tourner)",
+            processed_img = gr.Image(label=tr("Image pretraitee", "Picture without its background"), interactive=False, height=220)
+            viewer = gr.Model3D(label=tr("Apercu 3D (clic + glisser pour tourner)", "3D preview (click and drag to turn)"),
                                 clear_color=[0.15, 0.15, 0.15, 1.0], height=450)
-            dl = gr.File(label="Telecharger le modele")
-            info = gr.Textbox(label="Infos", lines=3)
-            with gr.Accordion("Polir un modele (grain, micro-bosses)", open=False):
-                gr.Markdown("Polit le dernier modele genere, ou un autre fichier GLB. Un **nouveau fichier** est cree : "
-                            "l'original n'est pas modifie. Quelques secondes suffisent, essaie plusieurs forces.")
-                other = gr.File(label="Autre modele GLB (facultatif)", file_types=[".glb"], height=100)
-                force = gr.Slider(0.25, 2, value=1, step=0.25, label="Force (1 = normal ; 2 efface aussi des petits details)")
-                polish_btn = gr.Button("Polir")
-            with gr.Accordion("Imprimer en 3D", open=False):
-                gr.Markdown("Cree un fichier STL pret pour le logiciel de ton imprimante : etanche, plein, parois trop fines epaissies, "
-                            "dessous aplati. Sans couleurs. **1 a 3 minutes** ; l'original n'est pas modifie.")
-                print_other = gr.File(label="Autre modele GLB (facultatif)", file_types=[".glb"], height=100)
-                print_height = gr.Slider(20, 300, value=100, step=5, label="Hauteur de la piece (mm)")
-                print_machine = gr.Radio(["Filament", "Resine"], value="Filament", label="Type d'imprimante",
-                                         info="Epaisseur minimale : 0,8 mm en filament, 0,5 mm en resine")
-                print_btn = gr.Button("Preparer pour l'impression")
+            dl = gr.File(label=tr("Telecharger le modele", "Download the model"))
+            info = gr.Textbox(label=tr("Infos", "Details"), lines=3)
+            with gr.Accordion(tr("Polir un modele (grain, micro-bosses)", "Smooth a model (grain, tiny bumps)"), open=False):
+                gr.Markdown(tr("Polit le dernier modele genere, ou un autre fichier GLB. Un **nouveau fichier** est cree : "
+                               "l'original n'est pas modifie. Quelques secondes suffisent, essaie plusieurs forces.",
+                               "Smooths the last model you made, or another GLB file. A **new file** is created: "
+                               "the original is not changed. It only takes a few seconds, so try several strengths."))
+                other = gr.File(label=tr("Autre modele GLB (facultatif)", "Another GLB model (optional)"), file_types=[".glb"], height=100)
+                force = gr.Slider(0.25, 2, value=1, step=0.25, label=tr("Force (1 = normal ; 2 efface aussi des petits details)",
+                                                                       "Strength (1 = normal; 2 also erases small details)"))
+                polish_btn = gr.Button(tr("Polir", "Smooth"))
+            with gr.Accordion(tr("Imprimer en 3D", "3D printing"), open=False):
+                gr.Markdown(tr("Cree un fichier STL pret pour le logiciel de ton imprimante : etanche, plein, parois trop fines epaissies, "
+                               "dessous aplati. Sans couleurs. **1 a 3 minutes** ; l'original n'est pas modifie.",
+                               "Makes an STL file ready for your printer's software: watertight, solid, thin walls thickened, "
+                               "flat bottom. No colours. **1 to 3 minutes**; the original is not changed."))
+                print_other = gr.File(label=tr("Autre modele GLB (facultatif)", "Another GLB model (optional)"), file_types=[".glb"], height=100)
+                print_height = gr.Slider(20, 300, value=100, step=5, label=tr("Hauteur de la piece (mm)", "Height of the part (mm)"))
+                print_machine = gr.Radio(list(MACHINES), value="Filament", label=tr("Type d'imprimante", "Type of printer"),
+                                         info=tr("Epaisseur minimale : 0,8 mm en filament, 0,5 mm en resine",
+                                                 "Minimum thickness: 0.8 mm for filament, 0.5 mm for resin"))
+                print_btn = gr.Button(tr("Preparer pour l'impression", "Prepare for printing"))
     mode.change(on_mode, mode, steps)
     views_ui = dict(zip(("front", "left", "back", "right", "front_left", "back_left", "back_right", "front_right", "top", "bottom"),
                         (inp, v_left, v_back, v_right, *more)))
@@ -734,9 +796,9 @@ with gr.Blocks(title="Facette") as demo:
     ex_dir = os.path.join(chemins.HUNYUAN, "assets", "example_images")
     if os.path.isdir(ex_dir):
         files = sorted(f for f in os.listdir(ex_dir) if f.lower().endswith((".png", ".jpg", ".jpeg")))
-        gr.Examples([os.path.join(ex_dir, f) for f in files[:12]], inputs=inp, label="Exemples")
+        gr.Examples([os.path.join(ex_dir, f) for f in files[:12]], inputs=inp, label=tr("Exemples", "Examples"))
 
 if __name__ == "__main__":
-    print(f"[*] Modeles stockes dans : {MODELS_DIR}")
+    print(tr("[*] Modeles stockes dans :", "[*] Models stored in:"), MODELS_DIR)
     threading.Thread(target=warmup, daemon=True).start()
     demo.queue(default_concurrency_limit=1).launch(inbrowser="FACETTE_FENETRE" not in os.environ, server_name="127.0.0.1", **HABILLAGE)

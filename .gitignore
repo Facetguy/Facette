@@ -2,6 +2,11 @@
 Hunyuan3D-2/
 venv/
 modeles/
+ComfyUI/
+python/
+donnees/
+telechargements/
+langue.txt
 sorties/
 comfy_facette/input/
 comfy_facette/output/

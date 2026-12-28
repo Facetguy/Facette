@@ -5,7 +5,7 @@ Pixal3D donne la bonne forme mais des bords dechires et des trous en bouillie. D
 d'apres les images de relief que Facette tire deja des photos. Il ne rend que la forme : elle est simplifiee, depliee, puis recoit les couleurs
 et le metal de l'ancien maillage ; projection.py remet ensuite les vraies couleurs des photos par-dessus.
 
-Il tourne dans un ComfyUI a part (C:\\Users\\<nom>\\ComfyUI-direct3d), plus recent que celui de Pixal3D. Sans lui, Facette saute cette etape.
+Il tourne dans ComfyUI (chemins.py dit lequel : le meme que Pixal3D, ou un autre). Sans lui, Facette saute cette etape.
 """
 import os
 import time
@@ -18,8 +18,9 @@ from scipy.spatial import cKDTree
 
 import chemins
 import pixal3d
+from langue import tr
 
-COMFYUI = chemins.DIRECT3D
+COMFYUI, POIDS = chemins.DIRECT3D, chemins.POIDS_DIRECT3D
 ETAPES = {res: f"direct3d_v3_1.1_{res}_int8_convrot.safetensors" for res in ("512", "1024")}
 OEIL = "dino_v3_vit_h_bf16.safetensors"
 FICHIERS = [*(("diffusion_models", f) for f in ETAPES.values()), ("clip_vision", OEIL)]
@@ -35,14 +36,15 @@ def manque():
     """Ce qui empeche d'affiner le relief sur ce PC ; texte vide si tout est la."""
     python = os.path.join(COMFYUI, "venv", "Scripts", "python.exe")
     if not os.path.exists(os.path.join(COMFYUI, "main.py")) or not os.path.exists(python):
-        return f"Direct3D-V3 introuvable dans {COMFYUI}"
-    absents = [f for d, f in FICHIERS if not os.path.exists(os.path.join(COMFYUI, "models", d, f))]
-    return f"fichiers de poids absents dans {COMFYUI} : {', '.join(absents)}" if absents else ""
+        return tr("Direct3D-V3 introuvable dans", "Direct3D-V3 not found in") + f" {COMFYUI}"
+    absents = [f for d, f in FICHIERS if not os.path.exists(os.path.join(POIDS, d, f))]
+    return tr(f"fichiers de poids absents dans {POIDS} : ", f"weight files missing from {POIDS}: ") + ", ".join(absents) if absents else ""
 
 
 class Atelier(pixal3d.Atelier):
     def commande(self, port):
         return [os.path.join(COMFYUI, "venv", "Scripts", "python.exe"), os.path.join(COMFYUI, "main.py"), "--port", str(port),
+                "--base-directory", os.path.join(pixal3d.ICI, "comfy_facette"), "--models-directory", POIDS,
                 "--input-directory", self.entrees, "--output-directory", self.sorties,
                 "--temp-directory", os.path.join(self.dossier, "temp"), "--user-directory", os.path.join(self.dossier, "user"),
                 "--database-url", "sqlite:///:memory:", "--disable-auto-launch", "--offline", "--cache-none", "--disable-pinned-memory"]
@@ -171,7 +173,7 @@ def affine(brut, cadres, cams, reliefs, sortie, dossier, faces=400000, texture=4
     """brut : GLB de Pixal3D. cadres, cams, reliefs : {vue: ...}, comme dans fidelite.py. Ecrit `sortie` (GLB) et renvoie les vues utilisees."""
     vues, debut = droites(cams), time.time()
     if not vues:
-        raise RuntimeError("aucune photo prise de face, de cote, de dessus ou de dessous")
+        raise RuntimeError(tr("aucune photo prise de face, de cote, de dessus ou de dessous", "no photo taken from the front, side, top or bottom"))
     m = trimesh.load(brut, force="mesh", process=False)
     with Atelier(dossier) as a:
         avant, apres = os.path.join(dossier, "avant.npz"), os.path.join(dossier, "apres.npz")
@@ -186,6 +188,6 @@ def affine(brut, cadres, cams, reliefs, sortie, dossier, faces=400000, texture=4
     with np.load(apres) as z:
         p, f, uv = z["points"].astype(np.float64), z["faces"].astype(np.int64), z["uv"].astype(np.float64)
     if len(f) < 1000 or not np.isfinite(p).all():
-        raise RuntimeError("maillage vide")
+        raise RuntimeError(tr("maillage vide", "empty mesh"))
     habille(p, f, uv, brut, sortie, texture=texture)
     return {"vues": vues, "triangles": len(f), "secondes": round(time.time() - debut)}

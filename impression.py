@@ -19,6 +19,8 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
+from langue import tr
+
 PAROI = {"filament": .8, "resine": .5}  # epaisseur minimale en mm : deux passages d'une buse de 0,4 ; tenue de la resine
 FINESSE = .005   # plus petit detail garde, en part de la plus grande dimension
 MIETTE = .002    # un morceau detache plus petit que cette part du volume est retire
@@ -103,20 +105,20 @@ def prepare(entree, sortie, hauteur=100., machine="filament", suivi=lambda part,
     grand = np.ptp(p, axis=0).max()
     finesse = FINESSE * grand
     p, f, trous = bouche(p, np.asarray(m.faces), .75 * grand)
-    suivi(.1, "Peau etanche autour du modele")
+    suivi(.1, tr("Peau etanche autour du modele", "Watertight skin around the model"))
     m = emballe(p, f, finesse)
-    suivi(.5, "Epaisseur des parois")
+    suivi(.5, tr("Epaisseur des parois", "Thickness of the walls"))
     avant = epaisseur(m, 1.5 * paroi)
     epais = epaissit(m, paroi)
     if epais is not m:  # les faces poussees ont pu se croiser : une nouvelle peau remet tout au propre
-        suivi(.6, "Parois trop fines epaissies")
+        suivi(.6, tr("Parois trop fines epaissies", "Thickening the thin walls"))
         m = emballe(epais.vertices, epais.faces, finesse)
     m, morceaux = principal(m)
     bas = m.vertices[:, 2].min()
     z = np.maximum(m.vertices[:, 2] - bas - PLAT * hauteur, 0)
     v = np.c_[m.vertices[:, :2] - m.bounds[:, :2].mean(0), z] * hauteur / z.max()
     m = trimesh.Trimesh(v, m.faces, process=False)
-    suivi(.9, "Controle")
+    suivi(.9, tr("Controle", "Checking"))
     m.export(sortie)
     relu = trimesh.load(sortie)  # on controle le fichier ecrit, pas celui en memoire
     apres = epaisseur(m, 1.5 * paroi)
@@ -132,18 +134,24 @@ def prepare(entree, sortie, hauteur=100., machine="filament", suivi=lambda part,
 def texte(r):
     """Le bilan, en phrases."""
     x, y, z = r["dimensions"]
-    L = [f"Piece de {x:g} x {y:g} x {z:g} mm, {r['volume_cm3']:g} cm3 si elle est pleine"]
-    L.append("Etanche : oui" if r["etanche"] else "[!] Pas etanche : le logiciel d'impression devra la reparer")
+    L = [tr(f"Piece de {x:g} x {y:g} x {z:g} mm, {r['volume_cm3']:g} cm3 si elle est pleine",
+            f"Part of {x:g} x {y:g} x {z:g} mm, {r['volume_cm3']:g} cm3 if solid")]
+    L.append(tr("Etanche : oui", "Watertight: yes") if r["etanche"] else
+             tr("[!] Pas etanche : le logiciel d'impression devra la reparer", "[!] Not watertight: the printing software will have to repair it"))
     if r["trop_fin_avant"] > .5:
-        L.append("[!] Le modele est creux ou fait de feuilles fines : regarde l'interieur dans le logiciel d'impression")
+        L.append(tr("[!] Le modele est creux ou fait de feuilles fines : regarde l'interieur dans le logiciel d'impression",
+                    "[!] The model is hollow or made of thin sheets: look inside it in the printing software"))
     if r["morceaux"] > 1:
-        L.append(f"[!] {r['morceaux']} morceaux detaches : ils s'imprimeront separement")
-    L.append(f"Parois de moins de {r['paroi']:g} mm : {r['trop_fin_avant']:.1%} avant, {r['trop_fin']:.1%} apres epaississement")
+        L.append(tr(f"[!] {r['morceaux']} morceaux detaches : ils s'imprimeront separement", f"[!] {r['morceaux']} loose pieces: they will print separately"))
+    L.append(tr(f"Parois de moins de {r['paroi']:g} mm : {r['trop_fin_avant']:.1%} avant, {r['trop_fin']:.1%} apres epaississement",
+                f"Walls under {r['paroi']:g} mm: {r['trop_fin_avant']:.1%} before, {r['trop_fin']:.1%} after thickening"))
     if r["trop_fin"] > .02:
-        L.append("[!] Des parties restent fragiles : imprime plus grand, ou en resine")
-    L.append(f"Appui sur le plateau : {r['base_cm2']:g} cm2" + (" [!] peu d'appui : ajoute une bordure (brim)" if r["base_cm2"] < 1 else ""))
+        L.append(tr("[!] Des parties restent fragiles : imprime plus grand, ou en resine", "[!] Some parts are still fragile: print it larger, or in resin"))
+    L.append(tr("Appui sur le plateau :", "Contact with the plate:") + f" {r['base_cm2']:g} cm2"
+             + (tr(" [!] peu d'appui : ajoute une bordure (brim)", " [!] very little contact: add a brim") if r["base_cm2"] < 1 else ""))
     if r["porte_a_faux"] > .02:
-        L.append(f"Active les supports : {r['porte_a_faux']:.0%} de la surface est en surplomb")
+        L.append(tr(f"Active les supports : {r['porte_a_faux']:.0%} de la surface est en surplomb",
+                    f"Turn supports on: {r['porte_a_faux']:.0%} of the surface overhangs"))
     return "\n".join(L)
 
 

@@ -19,6 +19,7 @@ import torch
 from PIL import Image
 
 import relief
+from langue import tr
 from relief import rampe, unite
 
 GRAIN = .0065   # taille, en part de l'objet, au-dessous de laquelle une bosse sans couleur propre est un defaut
@@ -98,7 +99,7 @@ class Glb:
         with open(chemin, "rb") as f:
             b = f.read()
         if b[:4] != b"glTF":
-            raise ValueError("ce n'est pas un fichier GLB")
+            raise ValueError(tr("ce n'est pas un fichier GLB", "this is not a GLB file"))
         n = struct.unpack("<I", b[12:16])[0]
         self.j = json.loads(b[20:20 + n])
         self.vues, bloc = [], b[28 + n:]
@@ -111,7 +112,7 @@ class Glb:
         type_ = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}[a["componentType"]]
         n = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[a["type"]]
         if self.j["bufferViews"][a["bufferView"]].get("byteStride", n * type_().nbytes) != n * type_().nbytes or "sparse" in a:
-            raise ValueError("GLB range d'une facon non prevue")
+            raise ValueError(tr("GLB range d'une facon non prevue", "this GLB file is laid out in an unsupported way"))
         return np.frombuffer(self.vues[a["bufferView"]], type_, a["count"] * n, a.get("byteOffset", 0)).reshape(-1, n)
 
     def remplace(self, k, x):
@@ -192,11 +193,14 @@ def polit(entree, sortie, force=1., dev=None):
         if relief_fin and ("n", relief_fin["index"]) not in faits:
             faits.add(("n", relief_fin["index"]))
             g.remplace_image(relief_fin["index"], adoucit_relief(g.image(relief_fin["index"]), force))
-        bilan.append(f"{len(tri)} triangles, {float((d > .0002).float().mean()):.0%} des points retouches, deplacement median "
-                     f"{float(d.median()):.2%} et au plus {float(d.max()):.1%} de l'objet, details gardes "
-                     f"{float((detail > .5).float().mean()) if detail is not None else 0:.0%}")
+        touche, median, maxi = float((d > .0002).float().mean()), float(d.median()), float(d.max())
+        garde = float((detail > .5).float().mean()) if detail is not None else 0
+        bilan.append(tr(f"{len(tri)} triangles, {touche:.0%} des points retouches, deplacement median {median:.2%} et au plus {maxi:.1%} "
+                        f"de l'objet, details gardes {garde:.0%}",
+                        f"{len(tri)} triangles, {touche:.0%} of the points adjusted, median move {median:.2%} and at most {maxi:.1%} "
+                        f"of the object, details kept {garde:.0%}"))
     if not bilan:
-        raise ValueError("aucune surface a polir dans ce fichier")
+        raise ValueError(tr("aucune surface a polir dans ce fichier", "no surface to smooth in this file"))
     g.ecrit(sortie)
     return " ; ".join(bilan)
 

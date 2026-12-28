@@ -35,6 +35,7 @@ from scipy.spatial import cKDTree
 import cameras
 import rasteriseur
 import relief
+from langue import tr
 
 RES = 1024  # taille des vues de travail
 MARGE, DOUTE = 14, 48  # derriere le bord d'un objet qui passe devant : pixels ignores, puis pixels a verifier
@@ -235,11 +236,11 @@ def raft(a, b, dossier):
         chemin = os.path.join(dossier, os.path.basename(RAFT_URL))
         if not os.path.exists(chemin):
             os.makedirs(dossier, exist_ok=True)
-            dit("telechargement de RAFT (21 Mo, une seule fois)")
+            dit(tr("telechargement de RAFT (21 Mo, une seule fois)", "downloading RAFT (21 MB, only once)"))
             with urllib.request.urlopen(RAFT_URL, timeout=60) as r:
                 octets = r.read()
             if not hashlib.sha256(octets).hexdigest().startswith(RAFT_SHA):
-                raise RuntimeError("fichier RAFT abime ou incomplet")
+                raise RuntimeError(tr("fichier RAFT abime ou incomplet", "RAFT file damaged or incomplete"))
             with open(chemin + ".part", "wb") as f:
                 f.write(octets)
             os.replace(chemin + ".part", chemin)

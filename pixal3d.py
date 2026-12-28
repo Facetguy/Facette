@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 
 import chemins
+from langue import tr
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 COMFYUI = chemins.COMFYUI
@@ -40,9 +41,9 @@ REFERENCE = "reference.npz"  # forme de Hunyuan3D-2 posee sur l'ebauche, dans le
 def manque():
     """Ce qui empeche d'utiliser Pixal3D sur ce PC ; texte vide si tout est la."""
     if not os.path.exists(os.path.join(COMFYUI, "main.py")) or not os.path.exists(_python()):
-        return f"ComfyUI introuvable dans {COMFYUI}"
+        return tr("ComfyUI introuvable dans", "ComfyUI not found in") + f" {COMFYUI}"
     absents = [f for d, f in FICHIERS if not os.path.exists(os.path.join(POIDS, d, f))]
-    return f"fichiers de poids absents dans {POIDS} : {', '.join(absents)}" if absents else ""
+    return tr(f"fichiers de poids absents dans {POIDS} : ", f"weight files missing from {POIDS}: ") + ", ".join(absents) if absents else ""
 
 
 def _poids():
@@ -73,7 +74,7 @@ class _Groupe:
         info.drapeaux = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         if not (k.SetInformationJobObject(self.job, 9, ctypes.byref(info), ctypes.sizeof(info))
                 and k.AssignProcessToJobObject(self.job, int(proc._handle))):
-            print(f"[!] Groupe de processus non cree (erreur {ctypes.get_last_error()})")
+            print(tr("[!] Groupe de processus non cree, erreur", "[!] Process group not created, error"), ctypes.get_last_error())
 
     def ferme(self):
         self.k.TerminateJobObject(self.job, 1)
@@ -118,7 +119,7 @@ class Atelier:
                     return self
                 except (OSError, ValueError):
                     if self.proc.poll() is not None or time.time() > fin:
-                        raise RuntimeError(f"ComfyUI ne demarre pas : {self._fin_du_journal()}")
+                        raise RuntimeError(tr("ComfyUI ne demarre pas : ", "ComfyUI does not start: ") + self._fin_du_journal())
                     time.sleep(.5)
         except BaseException:
             self.__exit__()
@@ -151,13 +152,13 @@ class Atelier:
         try:
             numero = self._demande("/prompt", {"prompt": graphe})["prompt_id"]
         except urllib.error.HTTPError as e:
-            raise RuntimeError(f"ComfyUI refuse le calcul : {e.read().decode(errors='replace')[:800]}") from e
+            raise RuntimeError(tr("ComfyUI refuse le calcul : ", "ComfyUI refused the job: ") + e.read().decode(errors="replace")[:800]) from e
         debut = time.time()
         while time.time() < debut + limite:
             if bat:
                 bat(time.time() - debut)
             if self.proc.poll() is not None:
-                raise RuntimeError(f"ComfyUI s'est arrete : {self._fin_du_journal()}")
+                raise RuntimeError(tr("ComfyUI s'est arrete : ", "ComfyUI stopped: ") + self._fin_du_journal())
             try:
                 h = self._demande(f"/history/{numero}")
             except OSError:  # serveur trop occupe pour repondre : on redemande
@@ -168,9 +169,9 @@ class Atelier:
                 for nom, m in h[numero]["status"]["messages"]:
                     if nom == "execution_error":
                         raise RuntimeError(f"{m['node_type']} : {m['exception_message'].strip()[:500]}")
-                raise RuntimeError("calcul interrompu")
+                raise RuntimeError(tr("calcul interrompu", "job interrupted"))
             time.sleep(.4)
-        raise RuntimeError(f"le calcul n'a pas fini en {limite // 60} minutes")
+        raise RuntimeError(tr(f"le calcul n'a pas fini en {limite // 60} minutes", f"the job did not finish within {limite // 60} minutes"))
 
     def fichier(self, prefixe):
         """Le dernier fichier enregistre sous ce prefixe (ComfyUI ajoute un numero)."""
