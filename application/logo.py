@@ -1,39 +1,70 @@
-"""Dessine le logo de Facette : un F fait de triangles, comme un maillage 3D. Ecrit logo.svg (icone), marque.svg (F seul) et petit.svg
-(moins de triangles, pour 16 a 32 pixels). Puis : python logo.py --icone dossier_des_png  pour assembler facette.ico."""
+"""Dessine le logo de Photofacette : un P en facettes, comme un maillage 3D, dont la boucle est l'ouverture d'un objectif photo.
+    python logo.py    (Python 3 et Pillow)
+Ecrit logo.svg et logo.png (icone), marque.svg (P seul), petit.svg (moins de facettes, pour 16 a 32 pixels) et photofacette.ico."""
+import math
 import os
-import sys
+
+from PIL import Image, ImageDraw
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 ENCRE, CREME, MIMOSA, OCRE, BRUN = "#101B33", "#FFF0B8", "#FFC72E", "#EE9B00", "#A86400"
-F = [("128 92 272 92 224 180", CREME), ("272 92 344 180 224 180", OCRE), ("272 92 408 92 344 180", MIMOSA),   # bras du haut
-     ("128 92 224 180 128 244", MIMOSA), ("224 180 224 324 128 244", OCRE), ("128 244 224 324 128 428", BRUN), ("224 324 224 372 128 428", MIMOSA),  # montant
-     ("224 222 348 222 224 308", CREME), ("348 222 298 308 224 308", OCRE)]  # bras du milieu
-PETIT = [("112 80 420 80 340 184 216 184", CREME), ("112 80 216 184 216 384 112 440", MIMOSA), ("216 232 356 232 300 328 216 328", OCRE)]
+# les six lames de l'objectif, dans l'ordre des aiguilles depuis midi : facette du dehors, facette du dedans
+LAMES = [(MIMOSA, CREME), (OCRE, MIMOSA), (BRUN, OCRE), (OCRE, BRUN), (MIMOSA, OCRE), (CREME, MIMOSA)]
 
 
-def triangles(formes, dx=0):
-    r = ""
-    for pts, c in formes:
-        n = [float(x) for x in pts.split()]
-        d = "M" + "L".join(f"{n[i] + dx:g} {n[i + 1]:g}" for i in range(0, len(n), 2)) + "Z"
-        r += f'<path d="{d}" fill="{c}" stroke="{c}" stroke-width="1.5" stroke-linejoin="round"/>'  # le filet cache les joints
-    return r
+def hexagone(cx, cy, r, tourne=0):
+    return [(cx + r * math.cos(math.radians(tourne - 90 + 60 * i)), cy + r * math.sin(math.radians(tourne - 90 + 60 * i))) for i in range(6)]
 
 
-def ecrit(nom, cadre, corps):
+def lettre(cx, cy, r, ouverture, tourne, large, bas, petit=False):
+    """Formes (points, couleur) du P : la boucle, le coin du haut et le pied."""
+    dehors, dedans = hexagone(cx, cy, r), hexagone(cx, cy, r * ouverture, tourne)
+    formes = []
+    for i, (c1, c2) in enumerate(LAMES):
+        j = (i + 1) % 6
+        if petit:
+            formes.append(([dehors[i], dehors[j], dedans[j], dedans[i]], c1))
+        else:
+            formes += [([dehors[i], dehors[j], dedans[i]], c1), ([dehors[j], dedans[j], dedans[i]], c2)]
+    haut, gauche = dehors[0], dehors[4]
+    x = gauche[0]
+    pli = (x + large, gauche[1] + large * math.tan(math.radians(30)))  # la ou le pied quitte la boucle
+    formes.append(([(x, haut[1]), haut, dehors[5]], CREME))
+    if petit:
+        return formes + [([gauche, pli, (x + large, bas - .74 * large), (x, bas)], MIMOSA)]
+    return formes + [([gauche, pli, (x, bas)], MIMOSA), ([pli, (x + large, bas - .74 * large), (x, bas)], BRUN)]
+
+
+GRAND = lettre(264, 210, 148, .5, 45, 86, 444)
+PETIT = lettre(262, 216, 168, .46, 30, 104, 462, petit=True)
+
+
+def svg(nom, cadre, formes, rayon=None):
+    corps = "" if rayon is None else f'<rect width="512" height="512" rx="{rayon}" fill="{ENCRE}"/>'
+    for points, c in formes:  # le filet cache les joints
+        corps += f'<path d="M{"L".join(f"{x:.1f} {y:.1f}" for x, y in points)}Z" fill="{c}" stroke="{c}" stroke-width="1.5" stroke-linejoin="round"/>'
     with open(os.path.join(ICI, nom), "w", encoding="utf-8", newline="\n") as f:
-        f.write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{cadre}" role="img" aria-label="Facette">{corps}</svg>\n')
+        f.write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{cadre}" role="img" aria-label="Photofacette">{corps}</svg>\n')
+
+
+def image(formes, taille, rayon):
+    n = max(2048 // taille, 4) * taille  # dessine en grand, puis reduit : bords lisses
+    im, k = Image.new("RGBA", (n, n)), n / 512
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((0, 0, n - 1, n - 1), rayon * k, fill=ENCRE)
+    for points, c in formes:
+        p = [(x * k, y * k) for x, y in points]
+        d.polygon(p, fill=c)
+        d.line([*p, p[0]], fill=c, width=max(1, round(1.5 * k)))
+    return im.resize((taille, taille), Image.LANCZOS)
 
 
 if __name__ == "__main__":
-    if "--icone" in sys.argv:
-        from PIL import Image
-        d = sys.argv[sys.argv.index("--icone") + 1]
-        tailles = (16, 20, 24, 32, 40, 48, 64, 128, 256)
-        images = [Image.open(os.path.join(d, f"{t}.png")).convert("RGBA") for t in tailles]
-        images[-1].save(os.path.join(ICI, "facette.ico"), sizes=[(t, t) for t in tailles], append_images=images[:-1])
-    else:
-        tuile = f'<rect width="512" height="512" rx="112" fill="{ENCRE}"/>'
-        ecrit("logo.svg", "0 0 512 512", tuile + triangles(F, -6))
-        ecrit("petit.svg", "0 0 512 512", tuile.replace("112", "96") + triangles(PETIT, -4))
-        ecrit("marque.svg", "124 88 288 344", triangles(F))
+    svg("logo.svg", "0 0 512 512", GRAND, 112)
+    svg("petit.svg", "0 0 512 512", PETIT, 96)
+    x, y = [p[0] for f, _ in GRAND for p in f], [p[1] for f, _ in GRAND for p in f]
+    svg("marque.svg", f"{min(x) - 4:.0f} {min(y) - 4:.0f} {max(x) - min(x) + 8:.0f} {max(y) - min(y) + 8:.0f}", GRAND)
+    image(GRAND, 512, 112).save(os.path.join(ICI, "logo.png"))
+    tailles = (16, 20, 24, 32, 40, 48, 64, 128, 256)
+    images = [image(PETIT, t, 96) if t <= 32 else image(GRAND, t, 112) for t in tailles]
+    images[-1].save(os.path.join(ICI, "photofacette.ico"), sizes=[(t, t) for t in tailles], append_images=images[:-1])

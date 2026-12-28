@@ -1,6 +1,6 @@
-// Facette-Setup.exe : installe Facette dans un seul dossier, sans droits d'administrateur, et sert aussi a la desinstaller.
+// Photofacette-Setup.exe : installe Photofacette dans un seul dossier, sans droits d'administrateur, et sert aussi a la desinstaller.
 // Reconstruire apres un changement : application\construire_installateur.bat   (compilateur fourni avec Windows : C# 5)
-// Sans fenetre a remplir : Facette-Setup.exe /auto /licence-acceptee /dossier "D:\Facette" [/langue fr|en] [/fidelite] [/relief] [/sans-raccourci]
+// Sans fenetre a remplir : Photofacette-Setup.exe /auto /licence-acceptee /dossier "D:\Photofacette" [/langue fr|en] [/fidelite] [/relief] [/sans-raccourci]
 //   /sources "D:\fichiers" : prend les fichiers deja telecharges dans ce dossier, s'ils y sont
 using System;
 using System.Collections.Generic;
@@ -21,14 +21,14 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("Facette Setup")]
-[assembly: AssemblyProduct("Facette")]
-[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyTitle("Photofacette Setup")]
+[assembly: AssemblyProduct("Photofacette")]
+[assembly: AssemblyVersion("1.0.2.0")]
 
 static class Programme
 {
-    internal const string Version = "1.0.1";
-    internal const string Guide = "https://github.com/Facetguy/Facette#credits-and-licences";
+    internal const string Version = "1.0.2";
+    internal const string Guide = "https://github.com/Facetguy/Photofacette#credits-and-licences";
     internal const string Licence = "https://github.com/Tencent-Hunyuan/Hunyuan3D-2/blob/main/LICENSE";
     internal static bool Fr = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fr";
     static string[] arguments;
@@ -60,7 +60,7 @@ static class Programme
         }
         catch (Exception e)
         {
-            MessageBox.Show(e.Message, "Facette", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(e.Message, "Photofacette", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }
@@ -76,10 +76,10 @@ class Installation
     const string PythonVersion = "3.12.10", PythonEmpreinte = "0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8";
     const string Hunyuan = "f8db63096c8282cb27354314d896feba5ba6ff8a", ComfyUI = "0.50.0";
     // --no-deps : les dependances arrivent a l'etape suivante, a leur version essayee
-    const string TorchFacette = "--no-deps torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128";
+    const string TorchPhotofacette = "--no-deps torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128";
     const string TorchComfy = "--no-deps torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu130";
     internal const int CheminMax = 90;  // Windows refuse les chemins de plus de 259 caracteres ; le plus long fichier installe en prend 161
-    internal static readonly string[] Dossiers = { "python", "venv", "Hunyuan3D-2", "ComfyUI", "comfy_facette", "application", "donnees", "telechargements", "__pycache__" };
+    internal static readonly string[] Dossiers = { "python", "venv", "Hunyuan3D-2", "ComfyUI", "comfy_photofacette", "application", "donnees", "telechargements", "__pycache__" };
 
     public string Dossier, Sources;
     public bool Fidelite, Relief, Bureau;
@@ -104,21 +104,21 @@ class Installation
         string d;
         try { d = Path.GetFullPath(saisi.Trim().Trim('"')); }
         catch (Exception) { throw new Souci(T("Ce dossier n'est pas valable.", "This folder is not valid.")); }
-        if (!Libre(d)) d = Path.Combine(d, "Facette");
+        if (!Libre(d)) d = Path.Combine(d, "Photofacette");
         if (!Libre(d)) throw new Souci(T("Ce dossier contient déjà autre chose : ", "This folder already contains something else: ") + d);
         if (d.Length > CheminMax) throw new Souci(T("Le chemin de ce dossier est trop long. Choisis un dossier plus proche de la racine du disque.",
                                                     "The path of this folder is too long. Choose a folder closer to the root of the drive."));
         return d;
     }
 
-    /// Dossier absent, vide, deja a Facette, ou qui n'a garde que ce que la desinstallation laisse.
+    /// Dossier absent, vide, deja a Photofacette, ou qui n'a garde que ce que la desinstallation laisse.
     static bool Libre(string d)
     {
         return d != Path.GetPathRoot(d) && (!Directory.Exists(d) || File.Exists(Marque(d))
             || Directory.EnumerateFileSystemEntries(d).All(x => new[] { "modeles", "sorties" }.Contains(Path.GetFileName(x).ToLowerInvariant())));
     }
 
-    /// Ce qui empechera Facette de bien marcher sur ce PC ; vide si tout va bien.
+    /// Ce qui empechera Photofacette de bien marcher sur ce PC ; vide si tout va bien.
     public static string Avertissement()
     {
         string smi = Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"), r = "";
@@ -129,21 +129,25 @@ class Installation
             using (Process p = Process.Start(i)) { r = p.StandardOutput.ReadToEnd(); p.WaitForExit(); }
         }
         Match m = Regex.Match(r, @"(\d+)\.\d+\s*,\s*(\d+)");
-        if (!m.Success) return T("Aucune carte graphique NVIDIA n'a été trouvée. Sans elle, Facette sera beaucoup trop lente pour être utile.",
-                                 "No NVIDIA graphics card was found. Without one, Facette will be far too slow to be useful.");
+        if (!m.Success) return T("Aucune carte graphique NVIDIA n'a été trouvée. Sans elle, Photofacette sera beaucoup trop lente pour être utile.",
+                                 "No NVIDIA graphics card was found. Without one, Photofacette will be far too slow to be useful.");
         if (int.Parse(m.Groups[1].Value) < 580) return T("Le pilote de ta carte graphique est trop ancien (version 580 ou plus récente demandée). Mets-le à jour depuis nvidia.com, puis relance l'installateur.",
                                                         "The driver of your graphics card is too old (version 580 or newer is needed). Update it from nvidia.com, then start the setup again.");
-        if (int.Parse(m.Groups[2].Value) < 11000) return T("Ta carte graphique a moins de 12 Go de mémoire. Facette n'a jamais été essayée avec si peu : elle risque de manquer de place.",
-                                                          "Your graphics card has less than 12 GB of memory. Facette was never tested with so little: it may run out of memory.");
+        if (int.Parse(m.Groups[2].Value) < 11000) return T("Ta carte graphique a moins de 12 Go de mémoire. Photofacette n'a jamais été essayée avec si peu : elle risque de manquer de place.",
+                                                          "Your graphics card has less than 12 GB of memory. Photofacette was never tested with so little: it may run out of memory.");
         return "";
     }
 
-    public static bool FacetteOuverte()
+    public static bool PhotofacetteOuverte()
     {
-        Mutex m;
-        if (!Mutex.TryOpenExisting("Facette-application", out m)) return false;
-        m.Dispose();
-        return true;
+        foreach (string nom in new[] { "Photofacette-application", AncienNom.Mutex })
+        {
+            Mutex m;
+            if (!Mutex.TryOpenExisting(nom, out m)) continue;
+            m.Dispose();
+            return true;
+        }
+        return false;
     }
 
     // ------------------------------------------------------------ les etapes
@@ -152,22 +156,22 @@ class Installation
 
     public void Fais()
     {
-        if (FacetteOuverte()) throw new Souci(T("Facette est ouverte. Ferme-la, puis réessaie.", "Facette is open. Close it, then try again."));
+        if (PhotofacetteOuverte()) throw new Souci(T("Photofacette est ouverte. Ferme-la, puis réessaie.", "Photofacette is open. Close it, then try again."));
         Directory.CreateDirectory(Dans("donnees"));
         Directory.CreateDirectory(Dans("telechargements"));
         journal = new StreamWriter(Journal, true, new UTF8Encoding(false));
         journal.AutoFlush = true;
-        Note("--- Facette " + Programme.Version + ", " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ", " + Environment.OSVersion);
-        if (!File.Exists(Marque(Dossier))) File.WriteAllText(Marque(Dossier), "Facette\r\n");  // des maintenant : une installation coupee doit pouvoir reprendre
+        Note("--- Photofacette " + Programme.Version + ", " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ", " + Environment.OSVersion);
+        if (!File.Exists(Marque(Dossier))) File.WriteAllText(Marque(Dossier), "Photofacette\r\n");  // des maintenant : une installation coupee doit pouvoir reprendre
         List<Etape> etapes = new List<Etape>();
         Action<string, string, double, Action> ajoute = (cle, titre, p, a) => etapes.Add(new Etape { Cle = cle, Titre = titre, Poids = p, Fais = a });
         string py = Dans("venv", "Scripts", "python.exe"), pyComfy = Dans("ComfyUI", "venv", "Scripts", "python.exe");
-        ajoute(null, T("Fichiers de Facette", "Files of Facette"), 1, Copie);
+        ajoute(null, T("Fichiers de Photofacette", "Files of Photofacette"), 1, Copie);
         ajoute("python " + PythonVersion, "Python " + PythonVersion, 2, PosePython);
         ajoute("venv " + PythonVersion, T("Dossier de travail de Python", "Python working folder"), 2, delegate { Lance(Dans("python", "python.exe"), "-m venv --clear \"" + Dans("venv") + "\""); });
-        ajoute("torch " + TorchFacette, T("PyTorch (2,8 Go)", "PyTorch (2.8 GB)"), 25, delegate { Lance(py, "-m pip install --progress-bar raw " + TorchFacette); });
-        string versions = Dans("application", "versions-facette.txt"), liste = Dans("requirements.txt");
-        ajoute("paquets " + Empreinte(versions, liste), T("Outils de Facette", "Tools of Facette"), 10,
+        ajoute("torch " + TorchPhotofacette, T("PyTorch (2,8 Go)", "PyTorch (2.8 GB)"), 25, delegate { Lance(py, "-m pip install --progress-bar raw " + TorchPhotofacette); });
+        string versions = Dans("application", "versions-photofacette.txt"), liste = Dans("requirements.txt");
+        ajoute("paquets " + Empreinte(versions, liste), T("Outils de Photofacette", "Tools of Photofacette"), 10,
                delegate { Lance(py, "-m pip install --progress-bar raw -r \"" + liste + "\" -c \"" + versions + "\""); });
         ajoute("hunyuan " + Hunyuan, "Hunyuan3D-2 (Tencent)", 3, delegate { PoseArchive("https://github.com/Tencent-Hunyuan/Hunyuan3D-2/archive/" + Hunyuan + ".zip", "Hunyuan3D-2-" + Hunyuan + ".zip", "Hunyuan3D-2"); });
         ajoute("modeles base", T("Modèles de base (11 Go)", "Basic models (11 GB)"), 60, delegate { Lance(py, "telecharger.py base"); });
@@ -199,15 +203,16 @@ class Installation
             fait += e.Poids;
             Part(0);
         }
-        Raccourcis.Pose(Dossier, Bureau);
+        Raccourcis.Pose(Dossier, Bureau || Raccourcis.SurLeBureau(Dossier, AncienNom.Exe));
         Inscrit();
+        AncienNom.Retire(Dossier);
         Directory.Delete(Dans("telechargements"), true);
         Note("OK");
     }
 
     void Copie()
     {
-        using (ZipArchive z = new ZipArchive(Programme.Ressource("facette.zip")))
+        using (ZipArchive z = new ZipArchive(Programme.Ressource("photofacette.zip")))
             foreach (ZipArchiveEntry e in z.Entries) Pose(e, Dossier, e.FullName);
         File.WriteAllText(Dans("langue.txt"), Programme.Fr ? "fr\r\n" : "en\r\n");
         File.Copy(Application.ExecutablePath, Dans("Desinstaller.exe"), true);
@@ -216,13 +221,14 @@ class Installation
     /// Empreinte de fichiers de l'archive interne : une liste de paquets changee refait l'etape.
     static string Empreinte(params string[] fichiers)
     {
-        using (ZipArchive z = new ZipArchive(Programme.Ressource("facette.zip")))
+        using (ZipArchive z = new ZipArchive(Programme.Ressource("photofacette.zip")))
         using (SHA256 sha = SHA256.Create())
         using (MemoryStream m = new MemoryStream())
         {
             foreach (string f in fichiers)
                 using (Stream s = z.Entries.First(e => Path.GetFileName(e.FullName) == Path.GetFileName(f)).Open()) s.CopyTo(m);
-            return Hexa(sha.ComputeHash(m.ToArray())).Substring(0, 12);
+            // l'ancien nom est remis dans les commentaires : une mise a jour ne refait pas l'etape pour un simple changement de nom
+            return Hexa(sha.ComputeHash(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(m.ToArray()).Replace("Photofacette", "Facette")))).Substring(0, 12);
         }
     }
 
@@ -276,7 +282,7 @@ class Installation
             try
             {
                 HttpWebRequest r = (HttpWebRequest)WebRequest.Create(adresse);
-                r.UserAgent = "Facette-Setup";
+                r.UserAgent = "Photofacette-Setup";
                 r.Timeout = r.ReadWriteTimeout = 60000;
                 using (WebResponse w = r.GetResponse())
                 using (Stream s = w.GetResponseStream())
@@ -317,10 +323,10 @@ class Installation
         string moi = Dans("Desinstaller.exe");
         using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Desinstallation.Cle))
         {
-            k.SetValue("DisplayName", "Facette");
+            k.SetValue("DisplayName", "Photofacette");
             k.SetValue("DisplayVersion", Programme.Version);
             k.SetValue("Publisher", "Facetguy");
-            k.SetValue("DisplayIcon", Dans("Facette.exe"));
+            k.SetValue("DisplayIcon", Dans("Photofacette.exe"));
             k.SetValue("InstallLocation", Dossier);
             k.SetValue("UninstallString", "\"" + moi + "\" /desinstaller");
             k.SetValue("NoModify", 1);
@@ -408,9 +414,14 @@ static class Raccourcis
     }
     static string Lis(object lien, string nom) { return (string)lien.GetType().InvokeMember(nom, BindingFlags.GetProperty, null, lien, null); }
     static void Ecris(object lien, string nom, string valeur) { lien.GetType().InvokeMember(nom, BindingFlags.SetProperty, null, lien, new object[] { valeur }); }
-    static bool EstANous(string chemin, string dossier)
+    static bool EstANous(string chemin, string dossier, string exe = "Photofacette.exe")
     {
-        return Lis(Lien(chemin), "TargetPath").Equals(Path.Combine(dossier, "Facette.exe"), StringComparison.OrdinalIgnoreCase);
+        return Lis(Lien(chemin), "TargetPath").Equals(Path.Combine(dossier, exe), StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool SurLeBureau(string dossier, string exe)
+    {
+        return Directory.GetFiles(Lieux[1], Path.GetFileNameWithoutExtension(exe) + "*.lnk").Any(c => EstANous(c, dossier, exe));
     }
 
     /// Un raccourci du meme nom qui mene ailleurs n'est jamais remplace.
@@ -419,35 +430,50 @@ static class Raccourcis
         foreach (string lieu in bureau ? Lieux : Lieux.Take(1))
             for (int n = 1; n < 10; n++)
             {
-                string chemin = Path.Combine(lieu, n == 1 ? "Facette.lnk" : "Facette (" + n + ").lnk");
+                string chemin = Path.Combine(lieu, n == 1 ? "Photofacette.lnk" : "Photofacette (" + n + ").lnk");
                 if (File.Exists(chemin) && !EstANous(chemin, dossier)) continue;
                 object l = Lien(chemin);
-                Ecris(l, "TargetPath", Path.Combine(dossier, "Facette.exe"));
+                Ecris(l, "TargetPath", Path.Combine(dossier, "Photofacette.exe"));
                 Ecris(l, "WorkingDirectory", dossier);
                 l.GetType().InvokeMember("Save", BindingFlags.InvokeMethod, null, l, null);
                 break;
             }
     }
 
-    public static void Enleve(string dossier)
+    public static void Enleve(string dossier, string exe = "Photofacette.exe")
     {
         foreach (string lieu in Lieux)
-            foreach (string chemin in Directory.GetFiles(lieu, "Facette*.lnk"))
-                if (EstANous(chemin, dossier)) File.Delete(chemin);
+            foreach (string chemin in Directory.GetFiles(lieu, Path.GetFileNameWithoutExtension(exe) + "*.lnk"))
+                if (EstANous(chemin, dossier, exe)) File.Delete(chemin);
+    }
+}
+
+/// Jusqu'a la 1.0.1, l'application s'appelait Facette. Une mise a jour enleve ce qui porte encore ce nom, dans ce dossier seulement.
+static class AncienNom
+{
+    internal const string Exe = "Facette.exe", Mutex = "Facette-application", Cle = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Facette";
+    static readonly string[] Fichiers = { Exe, @"application\Facette.cs", @"application\facette.ico", @"application\facette.manifest", @"application\versions-facette.txt" };
+
+    public static void Retire(string dossier)
+    {
+        foreach (string f in Fichiers.Select(f => Path.Combine(dossier, f)).Where(File.Exists)) File.Delete(f);
+        Desinstallation.Efface(Path.Combine(dossier, "comfy_facette"));
+        Raccourcis.Enleve(dossier, Exe);
+        Desinstallation.Oublie(Cle, dossier);
     }
 }
 
 static class Desinstallation
 {
-    internal const string Cle = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Facette";
+    internal const string Cle = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Photofacette";
     static string T(string fr, string en) { return Programme.T(fr, en); }
 
     public static int Ouvre()
     {
         string dossier = Programme.Valeur("/dossier");
-        if (dossier == null)  // lance depuis le dossier de Facette : une copie temporaire prend le relais, pour pouvoir tout effacer
+        if (dossier == null)  // lance depuis le dossier de Photofacette : une copie temporaire prend le relais, pour pouvoir tout effacer
         {
-            string copie = Path.Combine(Path.GetTempPath(), "Facette-" + Guid.NewGuid().ToString("N"));
+            string copie = Path.Combine(Path.GetTempPath(), "Photofacette-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(copie);
             string exe = Path.Combine(copie, "Desinstaller.exe");
             File.Copy(Application.ExecutablePath, exe);
@@ -455,41 +481,48 @@ static class Desinstallation
             return 0;
         }
         dossier = Path.GetFullPath(dossier);
-        if (!File.Exists(Installation.Marque(dossier)) || !File.Exists(Path.Combine(dossier, "Facette.exe")) || dossier == Path.GetPathRoot(dossier))
-            throw new Souci(T("Aucune installation de Facette dans ce dossier : ", "No installation of Facette in this folder: ") + dossier);
+        if (!File.Exists(Installation.Marque(dossier)) || !File.Exists(Path.Combine(dossier, "Photofacette.exe")) || dossier == Path.GetPathRoot(dossier))
+            throw new Souci(T("Aucune installation de Photofacette dans ce dossier : ", "No installation of Photofacette in this folder: ") + dossier);
         try { Programme.Fr = File.ReadAllText(Path.Combine(dossier, "langue.txt")).StartsWith("fr"); } catch (IOException) { }
         bool auto = Programme.Option("/auto"), garde = Programme.Option("/garder-modeles");
-        while (Installation.FacetteOuverte())
-            if (auto || MessageBox.Show(T("Facette est ouverte. Ferme-la, puis clique sur OK.", "Facette is open. Close it, then click OK."), "Facette", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) return 1;
+        while (Installation.PhotofacetteOuverte())
+            if (auto || MessageBox.Show(T("Photofacette est ouverte. Ferme-la, puis clique sur OK.", "Photofacette is open. Close it, then click OK."), "Photofacette", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) return 1;
         if (!auto)
         {
-            if (MessageBox.Show(T("Désinstaller Facette ?\n\nTes modèles 3D restent dans le dossier « sorties ».", "Uninstall Facette?\n\nYour 3D models stay in the \"sorties\" folder.") + "\n\n" + dossier,
-                                "Facette", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK) return 1;
+            if (MessageBox.Show(T("Désinstaller Photofacette ?\n\nTes modèles 3D restent dans le dossier « sorties ».", "Uninstall Photofacette?\n\nYour 3D models stay in the \"sorties\" folder.") + "\n\n" + dossier,
+                                "Photofacette", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK) return 1;
             if (Directory.Exists(Path.Combine(dossier, "modeles")))
-                garde = MessageBox.Show(T("Effacer aussi les modèles d'IA téléchargés ? Ils prennent beaucoup de place.\n\nNon : ils serviront si tu réinstalles Facette dans le même dossier.",
-                                          "Also delete the downloaded AI models? They take a lot of space.\n\nNo: they will be used again if you reinstall Facette in the same folder."),
-                                        "Facette", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.No;
+                garde = MessageBox.Show(T("Effacer aussi les modèles d'IA téléchargés ? Ils prennent beaucoup de place.\n\nNon : ils serviront si tu réinstalles Photofacette dans le même dossier.",
+                                          "Also delete the downloaded AI models? They take a lot of space.\n\nNo: they will be used again if you reinstall Photofacette in the same folder."),
+                                        "Photofacette", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.No;
         }
+        AncienNom.Retire(dossier);  // une mise a jour coupee a pu en laisser
         // la marque est effacee en dernier : une desinstallation coupee peut etre relancee
         string marque = Installation.Marque(dossier);
         foreach (string d in Installation.Dossiers.Where(d => d != "donnees").Concat(garde ? new string[0] : new[] { "modeles" }))
             Efface(Path.Combine(dossier, d));
-        using (ZipArchive z = new ZipArchive(Programme.Ressource("facette.zip")))
+        using (ZipArchive z = new ZipArchive(Programme.Ressource("photofacette.zip")))
             foreach (ZipArchiveEntry e in z.Entries)  // les fichiers poses par l'installateur, un par un ; rien d'autre
                 if (!e.FullName.Contains("/")) File.Delete(Path.Combine(dossier, e.FullName));
         foreach (string f in new[] { "langue.txt", "Desinstaller.exe" }) File.Delete(Path.Combine(dossier, f));
         Raccourcis.Enleve(dossier);
-        using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Cle))
-            if (k != null && dossier.Equals(k.GetValue("InstallLocation") as string, StringComparison.OrdinalIgnoreCase)) Registry.CurrentUser.DeleteSubKeyTree(Cle);
+        Oublie(Cle, dossier);
         Efface(Path.Combine(dossier, "donnees"));
         string sorties = Path.Combine(dossier, "sorties");
         if (Directory.Exists(sorties) && !Directory.EnumerateFileSystemEntries(sorties).Any()) Directory.Delete(sorties);
         if (!Directory.EnumerateFileSystemEntries(dossier).Any()) Directory.Delete(dossier);
-        if (!auto) MessageBox.Show(T("Facette est désinstallée.", "Facette has been uninstalled."), "Facette", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        if (!auto) MessageBox.Show(T("Photofacette est désinstallée.", "Photofacette has been uninstalled."), "Photofacette", MessageBoxButtons.OK, MessageBoxIcon.Information);
         return 0;
     }
 
-    static void Efface(string dossier)
+    /// Retire l'application de la liste de Windows, si c'est bien celle de ce dossier.
+    internal static void Oublie(string cle, string dossier)
+    {
+        using (RegistryKey k = Registry.CurrentUser.OpenSubKey(cle))
+            if (k != null && dossier.Equals(k.GetValue("InstallLocation") as string, StringComparison.OrdinalIgnoreCase)) Registry.CurrentUser.DeleteSubKeyTree(cle);
+    }
+
+    internal static void Efface(string dossier)
     {
         if (!Directory.Exists(dossier)) return;
         for (int essai = 1; ; essai++)
@@ -526,7 +559,7 @@ class Fenetre : Form
         AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
         SuspendLayout();
-        Text = "Facette";
+        Text = "Photofacette";
         Font = new Font("Segoe UI", 9.75f);
         BackColor = Color.White;
         ForeColor = Encre;
@@ -626,21 +659,22 @@ class Fenetre : Form
     void Previent()
     {
         string a = Installation.Avertissement();
-        if (a != "") MessageBox.Show(this, a, "Facette", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        if (a != "") MessageBox.Show(this, a, "Photofacette", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     /// Dans le dossier habituel des programmes de l'utilisateur, ou sur le disque le plus libre si le premier est trop plein.
     static string Propose()
     {
-        using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Desinstallation.Cle))
-        {
-            string deja = k == null ? null : k.GetValue("InstallLocation") as string;
-            if (deja != null && Directory.Exists(deja)) return deja;
-        }
-        string habituel = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Facette");
+        foreach (string cle in new[] { Desinstallation.Cle, AncienNom.Cle })
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(cle))
+            {
+                string deja = k == null ? null : k.GetValue("InstallLocation") as string;
+                if (deja != null && Directory.Exists(deja)) return deja;
+            }
+        string habituel = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Photofacette");
         if (habituel.Length <= Installation.CheminMax && Libre(habituel) >= Installation.Place(true, true)) return habituel;
         DriveInfo d = DriveInfo.GetDrives().Where(x => x.DriveType == DriveType.Fixed && x.IsReady).OrderByDescending(x => x.AvailableFreeSpace).First();
-        return Libre(habituel) * 1e9 >= d.AvailableFreeSpace * .9 && habituel.Length <= Installation.CheminMax ? habituel : Path.Combine(d.Name, "Facette");
+        return Libre(habituel) * 1e9 >= d.AvailableFreeSpace * .9 && habituel.Length <= Installation.CheminMax ? habituel : Path.Combine(d.Name, "Photofacette");
     }
 
     static double Libre(string chemin)
@@ -651,7 +685,7 @@ class Fenetre : Form
 
     void Textes()
     {
-        Text = T("Installation de Facette", "Facette Setup");
+        Text = T("Installation de Photofacette", "Photofacette Setup");
         lDossier.Text = T("Dossier d'installation", "Installation folder");
         parcourir.Text = T("Parcourir...", "Browse...");
         fidelite.Text = T("Mode « Fidélité maximale » (conseillé) : des modèles bien plus proches des photos.\n18 Go de plus à télécharger.",
@@ -659,8 +693,8 @@ class Fenetre : Form
         relief.Text = T("Relief plus fin : trous, rivets et bords plus nets, à partir de deux photos.\n5 Go de plus à télécharger.",
                         "Finer relief: sharper holes, rivets and edges, from two photos up.\n5 GB more to download.");
         bureau.Text = T("Raccourci sur le bureau", "Shortcut on the desktop");
-        lLicence.Text = T("Facette utilise Hunyuan3D-2, un outil de Tencent que cet installateur télécharge pour toi. Sa licence ne s'applique pas dans l'Union européenne, au Royaume-Uni et en Corée du Sud : si tu y es, elle ne te donne pas le droit de l'utiliser.",
-                          "Facette uses Hunyuan3D-2, a tool by Tencent that this setup downloads for you. Its licence does not apply in the European Union, the United Kingdom and South Korea: if you are there, it gives you no right to use the tool.");
+        lLicence.Text = T("Photofacette utilise Hunyuan3D-2, un outil de Tencent que cet installateur télécharge pour toi. Sa licence ne s'applique pas dans l'Union européenne, au Royaume-Uni et en Corée du Sud : si tu y es, elle ne te donne pas le droit de l'utiliser.",
+                          "Photofacette uses Hunyuan3D-2, a tool by Tencent that this setup downloads for you. Its licence does not apply in the European Union, the United Kingdom and South Korea: if you are there, it gives you no right to use the tool.");
         lien.Text = T("Lire la licence de Hunyuan3D-2", "Read the licence of Hunyuan3D-2");
         autres.Text = T("Licences des autres outils téléchargés", "Licences of the other tools downloaded");
         accord.Text = T("J'accepte ces licences, et je ne suis ni dans l'Union européenne, ni au Royaume-Uni, ni en Corée du Sud.",
@@ -696,7 +730,7 @@ class Fenetre : Form
         catch (Souci e)
         {
             if (Programme.Option("/auto")) { Console.Error.WriteLine(e.Message); Close(); return; }
-            MessageBox.Show(this, e.Message, "Facette", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, e.Message, "Photofacette", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         inst = new Installation { Dossier = dossier.Text, Sources = Programme.Valeur("/sources"), Fidelite = fidelite.Checked, Relief = relief.Checked, Bureau = bureau.Checked };
@@ -729,19 +763,19 @@ class Fenetre : Form
         {
             enCours = false;
             Reussi = erreur == null;
-            if (Programme.Option("/auto")) { if (erreur != null) File.AppendAllText(Path.Combine(Path.GetTempPath(), "facette-setup-erreur.txt"), erreur + "\r\n"); Close(); return; }
+            if (Programme.Option("/auto")) { if (erreur != null) File.AppendAllText(Path.Combine(Path.GetTempPath(), "photofacette-setup-erreur.txt"), erreur + "\r\n"); Close(); return; }
             if (Reussi)
             {
                 barre.Valeur = 1;
-                lTitre.Text = T("Facette est installée", "Facette is installed");
+                lTitre.Text = T("Photofacette est installée", "Photofacette is installed");
                 lDetail.Text = "";
                 lConseil.Text = T("Tu la retrouveras dans le menu Démarrer. Tes modèles seront dans le dossier « sorties » :\n", "You will find it in the Start menu. Your models will be in the \"sorties\" folder:\n") + Path.Combine(inst.Dossier, "sorties");
-                installer.Text = T("Ouvrir Facette", "Open Facette");
+                installer.Text = T("Ouvrir Photofacette", "Open Photofacette");
                 installer.Visible = true;
                 fermer.Text = T("Fermer", "Close");
                 return;
             }
-            MessageBox.Show(this, erreur + "\n\n" + T("Tout est écrit dans :\n", "Everything is written in:\n") + inst.Journal, "Facette", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, erreur + "\n\n" + T("Tout est écrit dans :\n", "Everything is written in:\n") + inst.Journal, "Photofacette", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             travail.Visible = false;
             choix.Visible = installer.Visible = langue.Enabled = true;
         });
@@ -749,14 +783,14 @@ class Fenetre : Form
 
     void Ouvre()
     {
-        Process.Start("explorer.exe", "\"" + Path.Combine(inst.Dossier, "Facette.exe") + "\"");  // par l'explorateur : Facette ne doit pas s'arreter avec l'installateur
+        Process.Start("explorer.exe", "\"" + Path.Combine(inst.Dossier, "Photofacette.exe") + "\"");  // par l'explorateur : Photofacette ne doit pas s'arreter avec l'installateur
         Close();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         if (enCours && e.CloseReason == CloseReason.UserClosing
-            && MessageBox.Show(this, T("Arrêter l'installation ? Tu pourras la reprendre plus tard.", "Stop the installation? You can go on with it later."), "Facette", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            && MessageBox.Show(this, T("Arrêter l'installation ? Tu pourras la reprendre plus tard.", "Stop the installation? You can go on with it later."), "Photofacette", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             e.Cancel = true;
         base.OnFormClosing(e);
     }
@@ -772,7 +806,7 @@ class Fenetre : Form
         using (Font nom = new Font("Segoe UI Semibold", 17f))
         using (Font petit = new Font("Segoe UI", 9.75f))
         {
-            TextRenderer.DrawText(g, "Facette", nom, new Point((int)(96 * k), (int)(16 * k)), Color.White);
+            TextRenderer.DrawText(g, "Photofacette", nom, new Point((int)(96 * k), (int)(16 * k)), Color.White);
             TextRenderer.DrawText(g, T("Tes photos deviennent un modèle 3D", "Your photos become a 3D model"), petit, new Point((int)(98 * k), (int)(52 * k)), Gris);
         }
     }

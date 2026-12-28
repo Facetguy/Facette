@@ -1,4 +1,4 @@
-# Packages for ComfyUI 0.50.0, at the versions tested with Facette. Its documentation and example packages are left out: Facette does not use them
+# Packages for ComfyUI 0.50.0, at the versions tested with Photofacette. Its documentation and example packages are left out: Photofacette does not use them
 comfyui-frontend-package==1.62.3
 msvc_runtime==14.51.36231
 aiohappyeyeballs==2.7.1
