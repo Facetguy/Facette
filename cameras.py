@@ -83,30 +83,53 @@ def _accord(P, q, masque):
     return (r & masque).flatten(1).sum(1) / (r | masque).flatten(1).sum(1)
 
 
-def _cherche(P, c, az0, el0, D, tours=9, essais=128, large=1.):
-    """Recherche aleatoire resserree (methode de l'entropie croisee) autour d'une position attendue."""
-    dev = P.device
+def _depart(P, c, az, el, D):
+    """Echelle et centre qui donnent a P, vu de (az, el), la taille du contour. Une tete de poisson vue d'un peu haut est bien plus
+    haute que le poisson : l'epaisseur de l'objet ne suffit pas."""
+    x = P[:, 0] * math.cos(az) + P[:, 1] * math.sin(az)
+    prof = P[:, 0] * math.sin(az) - P[:, 1] * math.cos(az)
+    y, prof = P[:, 2] * math.cos(el) - prof * math.sin(el), P[:, 2] * math.sin(el) + prof * math.cos(el)
+    m = D / (D - prof).clamp(min=.05)
+    (xa, xb), (ya, yb) = [(float(z.min()), float(z.max())) for z in (x * m, y * m)]
     x0, y0, x1, y1 = c.boite
-    a = math.radians(az0)
-    larg = float((P @ torch.tensor([math.cos(a), math.sin(a), 0.], device=dev, dtype=P.dtype)).abs().max()) * 2
-    s0 = max((x1 - x0) / max(larg, 1e-3), (y1 - y0) / max(float(P[:, 2].max() - P[:, 2].min()), 1e-3)) * (D - .3) / D
-    s0 = min(s0, 1.15 * max(x1 - x0, y1 - y0))
-    mu = torch.tensor([a, math.radians(el0), D, s0, (x0 + x1) / 2, (y0 + y1) / 2], device=dev)
-    sg = torch.tensor([.17 * large, .15 * large, 0, s0 * .1, 7., 6.], device=dev)
+    s = math.sqrt((x1 - x0) / max(xb - xa, 1e-3) * (y1 - y0) / max(yb - ya, 1e-3))
+    return [az, el, D, s, (x0 + x1 - s * (xa + xb)) / 2, (y0 + y1 + s * (ya + yb)) / 2]
+
+
+def _cherche(P, c, az0, el0, D, tours=9, essais=128, large=1.):
+    """Recherche aleatoire resserree (methode de l'entropie croisee) autour d'une position attendue. Quand la hauteur de la photo est
+    inconnue (large >= 1), plusieurs departs : sur un objet long, un seul reste souvent coince loin de la bonne position."""
+    dev = P.device
+    a, cote = math.radians(az0), abs(el0) <= 40  # cote : photo prise autour de l'objet, ni du dessus ni du dessous
+    plusieurs = large >= 1 and cote
     mini = torch.tensor([.002, .002, 0, .1, .1, .1], device=dev)
-    g = torch.Generator(dev).manual_seed(0)
-    mieux = (-1., mu)
-    for _ in range(tours):
-        q = mu + sg * torch.randn(essais, 6, device=dev, generator=g)
-        q[0] = mieux[1]
-        # legere preference pour la position attendue : departage les objets presque symetriques
-        v = _accord(P, q, c.masque) - .02 * ((q[:, 0] - a) / .35) ** 2
-        o = v.argsort(descending=True)[:14]
-        if float(v[o[0]]) > mieux[0]:
-            mieux = (float(v[o[0]]), q[o[0]].clone())
-        mu, sg = q[o].mean(0), torch.maximum(q[o].std(0) * 1.25, mini)
-        sg[2] = 0
-    return mieux
+
+    def resserre(mu, sg, mieux, g, n):
+        for _ in range(n):
+            q = mu + sg * torch.randn(essais, 6, device=dev, generator=g)
+            q[0] = mieux[1]
+            el = q[:, 1]
+            # legere preference pour la position attendue : departage les objets presque symetriques
+            v = _accord(P, q, c.masque) - .02 * ((q[:, 0] - a) / .35) ** 2
+            if plusieurs:  # vu de cote, un objet plat a le meme contour d'un peu haut et d'un peu bas : on photographie plutot d'un peu haut
+                v -= .02 * ((el - math.radians(12)) / .35) ** 2
+            if cote:  # personne ne prend une photo de face ou de cote a la verticale
+                v -= .06 * (((el - math.radians(45)).clamp(min=0) + (math.radians(-20) - el).clamp(min=0)) / .35) ** 2
+            o = v.argsort(descending=True)[:14]
+            if float(v[o[0]]) > mieux[0]:
+                mieux = (float(v[o[0]]), q[o[0]].clone())
+            mu, sg = q[o].mean(0), torch.maximum(q[o].std(0) * 1.25, mini)
+            sg[2] = 0
+        return mu, sg, mieux, g
+
+    pistes = []
+    for h in sorted({el0, 0., 15., 30.}) if plusieurs else [el0]:
+        mu = torch.tensor(_depart(P, c, a, math.radians(h), D), device=dev)
+        sg = torch.tensor([.17 * large, .15 * large, 0, float(mu[3]) * .1, 7., 6.], device=dev)
+        pistes.append(resserre(mu, sg, (-1., mu), torch.Generator(dev).manual_seed(0), 3 if plusieurs else tours))
+    if plusieurs:  # les deux plus prometteuses vont au bout
+        pistes = [resserre(*z, tours - 3) for z in sorted(pistes, key=lambda z: -z[2][0])[:2]]
+    return max((z[2] for z in pistes), key=lambda z: z[0])
 
 
 def mesure(points, images, focales=None, attendu=None, distances=(1.3, 1.6, 2.0, 2.6, 3.4, 4.6, 7.0), dev="cuda", large=None):

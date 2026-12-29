@@ -280,12 +280,18 @@ def supposes(images, focales, hauteur):
     return cams, cadres
 
 
-def repere(atelier, images, focales, normales, graine, infos):
+def repere(atelier, images, focales, normales, graine, infos, suivi=lambda part, texte: None):
     """Plusieurs photos : place les appareils sans forme de reference. Deux sortes de departs, car chacune echoue sur certains objets :
     des ebauches faites de la photo de face seule, posees a plat ; et des ebauches de toutes les photos, avec des appareils supposes.
     Chaque depart est note (contour et relief, sur toutes les photos), les meilleurs sont refaits avec les appareils mesures.
     Renvoie (gauche et droite echangees ?, mesures, cams, cadres)."""
+    fait, total = [0], 12 if any("left" in v or "right" in v for v in images) else 9  # l'etape la plus longue avant la sculpture : montrer qu'elle avance
+    suivi(.05, tr("Placement des photos autour de l'objet (2 a 5 min)", "Placing the photos around the object (2 to 5 min)"))
+
     def essaie(V, F, inverse, attendu, large):
+        fait[0] = min(fait[0] + 1, total)
+        suivi(.05 + .09 * fait[0] / total, tr(f"Placement des photos autour de l'objet : essai {fait[0]} sur {total} (2 a 5 min en tout)",
+                                              f"Placing the photos around the object: try {fait[0]} of {total} (2 to 5 min in all)"))
         im, fo, no = (echange(d) if inverse else d for d in (images, focales, normales))
         P = cameras.points_surface(V, F, 40000)
         lo, hi = P.min(0), P.max(0)
@@ -557,7 +563,7 @@ def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, tex
                 cams = {"front": pixal3d.de_face(cadres["front"].champ(focales["front"]))}
             else:  # d'abord sur la forme rapide, puis sur une premiere ebauche, bien plus proche des images
                 if ref is None:
-                    infos["cotes_echanges"], infos["mesures"], cams, cadres = repere(a, images, focales, normales, graine, infos)
+                    infos["cotes_echanges"], infos["mesures"], cams, cadres = repere(a, images, focales, normales, graine, infos, suivi)
                     if infos["cotes_echanges"]:
                         images, focales, normales, profondeurs, autres = (echange(d) for d in (images, focales, normales, profondeurs, autres))
                 else:
@@ -603,6 +609,17 @@ def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, tex
                         infos["recadrages"] = tour - 1
                         break
                     avant = longueur, notes, formes, cams, cadres
+                elif not connus:
+                    note_max = max(sum(n) for n in notes.values())
+                    if avant and note_max < avant[0]:
+                        # avec plus de place, l'IA a surtout invente (faux museau, fausse queue) : les photos disent non, retour au cadrage d'avant
+                        _, notes, formes, cams, cadres = avant
+                        for v, c in cadres.items():
+                            c.noir().save(os.path.join(a.entrees, f"vue_{v}.png"))
+                        infos["recul_annule"] = True
+                        infos["recadrages"] = tour - 1
+                        break
+                    avant = note_max, notes, formes, cams, cadres
                 boite = depasse(list(formes.values())) if tour < 2 else None
                 if boite is None:
                     break
