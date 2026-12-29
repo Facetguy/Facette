@@ -23,11 +23,11 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Photofacette Setup")]
 [assembly: AssemblyProduct("Photofacette")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
 
 static class Programme
 {
-    internal const string Version = "1.1.0";
+    internal const string Version = "1.1.1";
     internal const string Guide = "https://github.com/Facetguy/Photofacette#credits-and-licences";
     internal const string Licence = "https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md";
     internal static bool Fr = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fr";
