@@ -1,6 +1,6 @@
 // Photofacette-Setup.exe : installe Photofacette dans un seul dossier, sans droits d'administrateur, et sert aussi a la desinstaller.
 // Reconstruire apres un changement : application\construire_installateur.bat   (compilateur fourni avec Windows : C# 5)
-// Sans fenetre a remplir : Photofacette-Setup.exe /auto /licence-acceptee /dossier "D:\Photofacette" [/langue fr|en] [/fidelite] [/relief] [/sans-raccourci]
+// Sans fenetre a remplir : Photofacette-Setup.exe /auto /licence-acceptee /dossier "D:\Photofacette" [/langue fr|en] [/relief] [/sans-raccourci]
 //   /sources "D:\fichiers" : prend les fichiers deja telecharges dans ce dossier, s'ils y sont
 using System;
 using System.Collections.Generic;
@@ -23,13 +23,13 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Photofacette Setup")]
 [assembly: AssemblyProduct("Photofacette")]
-[assembly: AssemblyVersion("1.0.2.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 static class Programme
 {
-    internal const string Version = "1.0.2";
+    internal const string Version = "1.1.0";
     internal const string Guide = "https://github.com/Facetguy/Photofacette#credits-and-licences";
-    internal const string Licence = "https://github.com/Tencent-Hunyuan/Hunyuan3D-2/blob/main/LICENSE";
+    internal const string Licence = "https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md";
     internal static bool Fr = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fr";
     static string[] arguments;
 
@@ -74,15 +74,16 @@ class Installation
 {
     // versions essayees ensemble ; changer un numero refait l'etape concernee chez ceux qui mettent a jour
     const string PythonVersion = "3.12.10", PythonEmpreinte = "0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8";
-    const string Hunyuan = "f8db63096c8282cb27354314d896feba5ba6ff8a", ComfyUI = "0.50.0";
+    const string ComfyUI = "0.50.0";
     // --no-deps : les dependances arrivent a l'etape suivante, a leur version essayee
     const string TorchPhotofacette = "--no-deps torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128";
     const string TorchComfy = "--no-deps torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu130";
     internal const int CheminMax = 90;  // Windows refuse les chemins de plus de 259 caracteres ; le plus long fichier installe en prend 161
+    // Hunyuan3D-2 : pose par les versions d'avant la 1.1.0 ; une mise a jour le garde (modes rapides), la desinstallation l'efface
     internal static readonly string[] Dossiers = { "python", "venv", "Hunyuan3D-2", "ComfyUI", "comfy_photofacette", "application", "donnees", "telechargements", "__pycache__" };
 
     public string Dossier, Sources;
-    public bool Fidelite, Relief, Bureau;
+    public bool Relief, Bureau;
     public Action<string> Titre = delegate { }, Detail = delegate { };
     public Action<double> Avance = delegate { };
     readonly Queue<string> dernieres = new Queue<string>();
@@ -94,9 +95,9 @@ class Installation
     internal static string Marque(string dossier) { return Path.Combine(dossier, "donnees", "installe.txt"); }
     public string Journal { get { return Dans("donnees", "installation.txt"); } }
 
-    /// Place a prevoir sur le disque, en Go : programmes et modeles, dont ceux du mode rapide qui arrivent au premier usage.
-    public static int Place(bool fidelite, bool relief) { return 45 + (fidelite ? 20 : 0) + (relief ? 5 : 0); }
-    public static int ATelecharger(bool fidelite, bool relief) { return 15 + (fidelite || relief ? 3 : 0) + (fidelite ? 15 : 0) + (relief ? 5 : 0); }
+    /// Place a prevoir sur le disque et taille des telechargements, en Go.
+    public static int Place(bool relief) { return 35 + (relief ? 5 : 0); }
+    public static int ATelecharger(bool relief) { return 23 + (relief ? 5 : 0); }
 
     /// Le dossier ou installer vraiment : jamais au milieu d'autres fichiers.
     public static string Choisi(string saisi)
@@ -173,17 +174,13 @@ class Installation
         string versions = Dans("application", "versions-photofacette.txt"), liste = Dans("requirements.txt");
         ajoute("paquets " + Empreinte(versions, liste), T("Outils de Photofacette", "Tools of Photofacette"), 10,
                delegate { Lance(py, "-m pip install --progress-bar raw -r \"" + liste + "\" -c \"" + versions + "\""); });
-        ajoute("hunyuan " + Hunyuan, "Hunyuan3D-2 (Tencent)", 3, delegate { PoseArchive("https://github.com/Tencent-Hunyuan/Hunyuan3D-2/archive/" + Hunyuan + ".zip", "Hunyuan3D-2-" + Hunyuan + ".zip", "Hunyuan3D-2"); });
-        ajoute("modeles base", T("Modèles de base (11 Go)", "Basic models (11 GB)"), 60, delegate { Lance(py, "telecharger.py base"); });
-        if (Fidelite || Relief)
-        {
-            string paquets = Dans("application", "versions-comfyui.txt");
-            ajoute("comfyui " + ComfyUI, "ComfyUI " + ComfyUI, 1, delegate { PoseArchive("https://github.com/Comfy-Org/ComfyUI/archive/refs/tags/v" + ComfyUI + ".zip", "ComfyUI-" + ComfyUI + ".zip", "ComfyUI"); });
-            ajoute("comfyui venv " + ComfyUI + " " + PythonVersion, T("Dossier de travail de ComfyUI", "ComfyUI working folder"), 2, delegate { Lance(Dans("python", "python.exe"), "-m venv --clear \"" + Dans("ComfyUI", "venv") + "\""); });
-            ajoute("comfyui torch " + TorchComfy, T("PyTorch pour ComfyUI (2 Go)", "PyTorch for ComfyUI (2 GB)"), 20, delegate { Lance(pyComfy, "-m pip install --progress-bar raw " + TorchComfy); });
-            ajoute("comfyui paquets " + Empreinte(paquets), T("Outils de ComfyUI", "Tools of ComfyUI"), 6, delegate { Lance(pyComfy, "-m pip install --progress-bar raw -r \"" + paquets + "\""); });
-        }
-        if (Fidelite) ajoute("modeles fidelite", T("Modèles « Fidélité maximale » (15 Go)", "\"Maximum fidelity\" models (15 GB)"), 80, delegate { Lance(py, "telecharger.py fidelite"); });
+        string paquets = Dans("application", "versions-comfyui.txt");
+        ajoute("comfyui " + ComfyUI, "ComfyUI " + ComfyUI, 1, delegate { PoseArchive("https://github.com/Comfy-Org/ComfyUI/archive/refs/tags/v" + ComfyUI + ".zip", "ComfyUI-" + ComfyUI + ".zip", "ComfyUI"); });
+        ajoute("comfyui venv " + ComfyUI + " " + PythonVersion, T("Dossier de travail de ComfyUI", "ComfyUI working folder"), 2, delegate { Lance(Dans("python", "python.exe"), "-m venv --clear \"" + Dans("ComfyUI", "venv") + "\""); });
+        ajoute("comfyui torch " + TorchComfy, T("PyTorch pour ComfyUI (2 Go)", "PyTorch for ComfyUI (2 GB)"), 20, delegate { Lance(pyComfy, "-m pip install --progress-bar raw " + TorchComfy); });
+        ajoute("comfyui paquets " + Empreinte(paquets), T("Outils de ComfyUI", "Tools of ComfyUI"), 6, delegate { Lance(pyComfy, "-m pip install --progress-bar raw -r \"" + paquets + "\""); });
+        // le numero change avec la liste des fichiers : une mise a jour prend ceux qui manquent, sans retelecharger les autres
+        ajoute("modeles fidelite 2", T("Modèles d'IA (16 Go)", "AI models (16 GB)"), 80, delegate { Lance(py, "telecharger.py fidelite"); });
         if (Relief) ajoute("modeles relief", T("Modèles du relief (5 Go)", "Relief models (5 GB)"), 25, delegate { Lance(py, "telecharger.py relief"); });
         ajoute(null, T("Vérification", "Final check"), 2, Verifie);
         total = etapes.Sum(e => e.Poids);
@@ -315,7 +312,7 @@ class Installation
     void Verifie()
     {
         Lance(Dans("venv", "Scripts", "python.exe"), "-c \"import torch, onnxruntime, gradio, rembg, pymeshlab, xatlas; print('CUDA', torch.cuda.is_available())\"");
-        if (Fidelite || Relief) Lance(Dans("ComfyUI", "venv", "Scripts", "python.exe"), "-c \"import torch, transformers, comfy_aimdo, comfyui_frontend_package; print('CUDA', torch.cuda.is_available())\"");
+        Lance(Dans("ComfyUI", "venv", "Scripts", "python.exe"), "-c \"import torch, transformers, comfy_aimdo, comfyui_frontend_package; print('CUDA', torch.cuda.is_available())\"");
     }
 
     void Inscrit()
@@ -545,7 +542,7 @@ class Fenetre : Form
     readonly Label lDossier = new Label(), lPlace = new Label(), lLicence = new Label(), lTitre = new Label(), lDetail = new Label(), lConseil = new Label();
     readonly TextBox dossier = new TextBox();
     readonly Button parcourir = new Button(), installer = new Button(), fermer = new Button();
-    readonly CheckBox fidelite = new CheckBox(), relief = new CheckBox(), bureau = new CheckBox(), accord = new CheckBox();
+    readonly CheckBox relief = new CheckBox(), bureau = new CheckBox(), accord = new CheckBox();
     readonly LinkLabel lien = new LinkLabel(), autres = new LinkLabel();
     readonly Barre barre = new Barre();
     readonly Image logo = Image.FromStream(Programme.Ressource("logo.png"));
@@ -581,20 +578,19 @@ class Fenetre : Form
         lDossier.SetBounds(24, 18, 570, 22);
         dossier.SetBounds(24, 42, 456, 27);
         parcourir.SetBounds(488, 41, 108, 29);
-        fidelite.SetBounds(24, 86, 572, 42);
-        relief.SetBounds(24, 130, 572, 42);
-        bureau.SetBounds(24, 176, 572, 24);
-        lPlace.SetBounds(24, 208, 572, 40);
-        lLicence.SetBounds(24, 262, 572, 62);
-        lien.SetBounds(24, 326, 572, 22);
-        autres.SetBounds(24, 348, 572, 22);
-        accord.SetBounds(24, 376, 572, 44);
-        fidelite.CheckAlign = relief.CheckAlign = accord.CheckAlign = ContentAlignment.TopLeft;
-        fidelite.TextAlign = relief.TextAlign = accord.TextAlign = ContentAlignment.TopLeft;
-        fidelite.Checked = bureau.Checked = true;
+        relief.SetBounds(24, 92, 572, 42);
+        bureau.SetBounds(24, 142, 572, 24);
+        lPlace.SetBounds(24, 178, 572, 40);
+        lLicence.SetBounds(24, 236, 572, 80);
+        autres.SetBounds(24, 320, 572, 22);
+        lien.SetBounds(24, 342, 572, 22);
+        accord.SetBounds(24, 378, 572, 24);
+        relief.CheckAlign = accord.CheckAlign = ContentAlignment.TopLeft;
+        relief.TextAlign = accord.TextAlign = ContentAlignment.TopLeft;
+        bureau.Checked = true;
         relief.Checked = false;
         lien.LinkColor = autres.LinkColor = Color.FromArgb(125, 74, 0);
-        choix.Controls.AddRange(new Control[] { lDossier, dossier, parcourir, fidelite, relief, bureau, lPlace, lLicence, lien, autres, accord });
+        choix.Controls.AddRange(new Control[] { lDossier, dossier, parcourir, relief, bureau, lPlace, lLicence, autres, lien, accord });
         Controls.Add(choix);
 
         travail.SetBounds(0, 96, 620, 430);
@@ -625,7 +621,6 @@ class Fenetre : Form
         dossier.Text = Programme.Valeur("/dossier") ?? Propose();
         dossier.TextChanged += delegate { Place(); };
         EventHandler change = delegate { Place(); };
-        fidelite.CheckedChanged += change;
         relief.CheckedChanged += change;
         accord.CheckedChanged += delegate { installer.Enabled = accord.Checked; };
         lien.LinkClicked += delegate { Process.Start(Programme.Licence); };
@@ -647,7 +642,6 @@ class Fenetre : Form
         Shown += delegate
         {
             if (!Programme.Option("/auto")) { Previent(); return; }
-            fidelite.Checked = Programme.Option("/fidelite");
             relief.Checked = Programme.Option("/relief");
             bureau.Checked = !Programme.Option("/sans-raccourci");
             if (!Programme.Option("/licence-acceptee")) { Close(); return; }
@@ -672,7 +666,7 @@ class Fenetre : Form
                 if (deja != null && Directory.Exists(deja)) return deja;
             }
         string habituel = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Photofacette");
-        if (habituel.Length <= Installation.CheminMax && Libre(habituel) >= Installation.Place(true, true)) return habituel;
+        if (habituel.Length <= Installation.CheminMax && Libre(habituel) >= Installation.Place(true)) return habituel;
         DriveInfo d = DriveInfo.GetDrives().Where(x => x.DriveType == DriveType.Fixed && x.IsReady).OrderByDescending(x => x.AvailableFreeSpace).First();
         return Libre(habituel) * 1e9 >= d.AvailableFreeSpace * .9 && habituel.Length <= Installation.CheminMax ? habituel : Path.Combine(d.Name, "Photofacette");
     }
@@ -688,17 +682,14 @@ class Fenetre : Form
         Text = T("Installation de Photofacette", "Photofacette Setup");
         lDossier.Text = T("Dossier d'installation", "Installation folder");
         parcourir.Text = T("Parcourir...", "Browse...");
-        fidelite.Text = T("Mode « Fidélité maximale » (conseillé) : des modèles bien plus proches des photos.\n18 Go de plus à télécharger.",
-                          "\"Maximum fidelity\" mode (recommended): models much closer to the photos.\n18 GB more to download.");
         relief.Text = T("Relief plus fin : trous, rivets et bords plus nets, à partir de deux photos.\n5 Go de plus à télécharger.",
                         "Finer relief: sharper holes, rivets and edges, from two photos up.\n5 GB more to download.");
         bureau.Text = T("Raccourci sur le bureau", "Shortcut on the desktop");
-        lLicence.Text = T("Photofacette utilise Hunyuan3D-2, un outil de Tencent que cet installateur télécharge pour toi. Sa licence ne s'applique pas dans l'Union européenne, au Royaume-Uni et en Corée du Sud : si tu y es, elle ne te donne pas le droit de l'utiliser.",
-                          "Photofacette uses Hunyuan3D-2, a tool by Tencent that this setup downloads for you. Its licence does not apply in the European Union, the United Kingdom and South Korea: if you are there, it gives you no right to use the tool.");
-        lien.Text = T("Lire la licence de Hunyuan3D-2", "Read the licence of Hunyuan3D-2");
-        autres.Text = T("Licences des autres outils téléchargés", "Licences of the other tools downloaded");
-        accord.Text = T("J'accepte ces licences, et je ne suis ni dans l'Union européenne, ni au Royaume-Uni, ni en Corée du Sud.",
-                        "I accept these licences, and I am not in the European Union, the United Kingdom or South Korea.");
+        lLicence.Text = T("Photofacette télécharge des outils et des modèles d'IA faits par d'autres. Chacun garde sa propre licence. Hunyuan3D-2, qui était interdit dans l'Union européenne, au Royaume-Uni et en Corée du Sud, n'est plus nécessaire et n'est plus téléchargé.",
+                          "Photofacette downloads tools and AI models made by other people. Each one keeps its own licence. Hunyuan3D-2, which was not allowed in the European Union, the United Kingdom and South Korea, is no longer needed and no longer downloaded.");
+        autres.Text = T("Liste des outils téléchargés et de leurs licences", "List of the tools downloaded and of their licences");
+        lien.Text = T("Lire la licence de DINOv3 (Meta), qui a des conditions particulières", "Read the licence of DINOv3 (Meta), which has special conditions");
+        accord.Text = T("J'accepte ces licences.", "I accept these licences.");
         installer.Text = T("Installer", "Install");
         fermer.Text = T("Annuler", "Cancel");
         lConseil.Text = T("Cela peut durer longtemps, selon ta connexion. Tu peux continuer à te servir du PC.\n\nSi tu fermes cette fenêtre, relance l'installateur plus tard : il reprendra où il en était.",
@@ -710,8 +701,8 @@ class Fenetre : Form
     void Place()
     {
         double libre = Libre(dossier.Text);
-        int faut = Installation.Place(fidelite.Checked, relief.Checked);
-        lPlace.Text = T("À télécharger : environ ", "To download: about ") + Installation.ATelecharger(fidelite.Checked, relief.Checked) + T(" Go. Place à prévoir : ", " GB. Space needed: ") + faut
+        int faut = Installation.Place(relief.Checked);
+        lPlace.Text = T("À télécharger : environ ", "To download: about ") + Installation.ATelecharger(relief.Checked) + T(" Go. Place à prévoir : ", " GB. Space needed: ") + faut
             + T(" Go", " GB") + (libre < 0 ? "." : T(" (libre sur ce disque : ", " (free on this drive: ") + (int)libre + T(" Go).", " GB)."));
         lPlace.ForeColor = libre >= 0 && libre < faut ? Color.FromArgb(190, 40, 30) : Encre;
     }
@@ -724,7 +715,7 @@ class Fenetre : Form
             double libre = Libre(d);
             if (libre < 0) throw new Souci(T("Ce disque n'est pas accessible.", "This drive is not accessible."));
             bool reprise = File.Exists(Installation.Marque(d));
-            if (!reprise && libre < Installation.Place(fidelite.Checked, relief.Checked)) throw new Souci(T("Il n'y a pas assez de place sur ce disque. Choisis-en un autre, ou décoche une option.", "There is not enough space on this drive. Choose another one, or untick an option."));
+            if (!reprise && libre < Installation.Place(relief.Checked)) throw new Souci(T("Il n'y a pas assez de place sur ce disque. Choisis-en un autre, ou décoche une option.", "There is not enough space on this drive. Choose another one, or untick an option."));
             dossier.Text = d;
         }
         catch (Souci e)
@@ -733,7 +724,7 @@ class Fenetre : Form
             MessageBox.Show(this, e.Message, "Photofacette", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        inst = new Installation { Dossier = dossier.Text, Sources = Programme.Valeur("/sources"), Fidelite = fidelite.Checked, Relief = relief.Checked, Bureau = bureau.Checked };
+        inst = new Installation { Dossier = dossier.Text, Sources = Programme.Valeur("/sources"), Relief = relief.Checked, Bureau = bureau.Checked };
         inst.Titre = t => Dit(delegate { lTitre.Text = t; });
         int dernier = 0;
         inst.Detail = t =>
