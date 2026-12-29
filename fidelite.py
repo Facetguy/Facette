@@ -1,7 +1,7 @@
 """
 Mode "Fidelite maximale" : le modele 3D est sculpte puis colore pour coller aux images de depart.
 
-  1. la forme rapide de Hunyuan3D-2 (faite par app.py) sert de repere : objet droit, de face ;
+  1. des ebauches de Pixal3D servent de repere : objet droit, de face (voir repere) ;
   2. position et perspective de l'appareil photo mesurees pour chaque image (cameras.py, MoGe) ;
   3. plusieurs ebauches de Pixal3D ; un juge garde la meilleure (voir choisis) ;
   4. cette ebauche est finie en haute definition (pixal3d.py), et sa profondeur corrigee si elle est exageree ;
@@ -171,10 +171,10 @@ def lis_profondeur(cadre, chemin, res=512):
 
 # ---------------------------------------------------------------- chaine complete
 
-def cale(points, images, focales, attendu=None):
+def cale(points, images, focales, attendu=None, large=None):
     """Camera et cadrage de chaque vue, mesures sur une forme de reference. L'objet est ramene au centre du cube unite."""
     lo, hi = points.min(0), points.max(0)
-    mesures, _ = cameras.mesure((points - (lo + hi) / 2) / (hi - lo).max(), images, focales, attendu)
+    mesures, _ = cameras.mesure((points - (lo + hi) / 2) / (hi - lo).max(), images, focales, attendu, large=large)
     cams, cadres = {}, {}
     for v, m in mesures.items():
         c = cadres[v] = Cadre(images[v], m["cx"], m["cy"])
@@ -267,6 +267,84 @@ def echange(d):
     return {autre(v): x for v, x in dict(d).items()}
 
 
+def supposes(images, focales, hauteur):
+    """Appareils et cadrages supposes, sans rien mesurer : l'appareil a tourne autour de l'objet, `hauteur` degres au-dessus de lui.
+    L'objet a la meme hauteur sur toutes les photos : elle donne l'echelle de chacune."""
+    cams, cadres, tailles = {}, {v: Cadre(im) for v, im in images.items()}, {}
+    for v, c in cadres.items():
+        y, x = np.where(np.asarray(c.image)[..., 3] > 128)
+        tailles[v] = np.ptp(x) + 1, np.ptp(y) + 1
+    large = max(1., *(l / h for l, h in tailles.values()))
+    for v, c in cadres.items():
+        cams[v] = pixal3d.camera(cameras.NOMINAL[v][0][0], hauteur, focales[v] / (tailles[v][1] * MARGE * large), c.champ(focales[v]))
+    return cams, cadres
+
+
+def repere(atelier, images, focales, normales, graine, infos):
+    """Plusieurs photos : place les appareils sans forme de reference. Deux sortes de departs, car chacune echoue sur certains objets :
+    des ebauches faites de la photo de face seule, posees a plat ; et des ebauches de toutes les photos, avec des appareils supposes.
+    Chaque depart est note (contour et relief, sur toutes les photos), les meilleurs sont refaits avec les appareils mesures.
+    Renvoie (gauche et droite echangees ?, mesures, cams, cadres)."""
+    def essaie(V, F, inverse, attendu, large):
+        im, fo, no = (echange(d) if inverse else d for d in (images, focales, normales))
+        P = cameras.points_surface(V, F, 40000)
+        lo, hi = P.min(0), P.max(0)
+        mesures, cams, cadres = cale(P, im, fo, attendu, large)
+        W = (V - (lo + hi) / 2) / (hi - lo).max() / MARGE
+        notes = []
+        for v in im:
+            m, relief, _ = silhouette(W, F, cams[v])
+            photo, vrai = cadres[v].masque(512), lis_normales(cadres[v], no[v])
+            deux = m & photo
+            notes.append((deux.sum() / max((m | photo).sum(), 1), np.clip((relief[deux] * vrai[deux]).sum(-1), -1, 1).mean() if deux.any() else 0))
+        return {"note": float(np.mean(notes, 0).sum()), "inverse": inverse, "mesures": mesures, "cams": cams, "cadres": cadres}
+
+    autour = lambda h: {v: (cameras.NOMINAL[v][0][0], h) for v in {**images, **echange(images)}}  # une photo de gauche seule devient "droite"
+    face = {"front": Cadre(images["front"])}
+    ebauches(atelier, face, {"front": pixal3d.de_face(face["front"].champ(focales["front"]))}, normales, [graine, graine + 1, graine + 2], "face")
+    departs = []
+    for s in range(graine, graine + 3):
+        V, F = lis_glb(atelier.fichier(f"face_{s}"))
+        bascule = cameras.debout(cameras.points_surface(V, F, 40000))[0] or -10.  # sans appui net : hauteur habituelle d'une photo a la main
+        departs.append((V @ cameras.rotation(0, bascule).T, F, -bascule, f"face {s - graine + 1}"))
+
+    def tous(inverse, hauteur):
+        im, fo, no = (echange(d) if inverse else d for d in (images, focales, normales))
+        cams, cadres = supposes(im, fo, hauteur)
+        nom = f"tous_{int(inverse)}_{hauteur}"
+        ebauches(atelier, cadres, cams, no, [graine], nom)
+        return *lis_glb(atelier.fichier(f"{nom}_{graine}")), hauteur, f"toutes, {hauteur} deg"
+
+    departs += [tous(False, h) for h in (5, 20)]
+    essais = [{**essaie(V, F, False, autour(h), 1.), "nom": nom, "depart": (V, F, h)} for V, F, h, nom in departs]
+    if any("left" in v or "right" in v for v in images):  # "gauche" : celle de l'objet ou la mienne ? on compare les deux sens
+        V, F, h = max(essais[:3], key=lambda e: e["note"])["depart"]
+        essais.append({**essaie(V, F, True, autour(h), 1.), "nom": "face, echange"})
+        for hauteur in (5, 20):
+            V, F, h, nom = tous(True, hauteur)
+            essais.append({**essaie(V, F, True, autour(h), 1.), "nom": nom + ", echange"})
+    infos["repere"] = {e["nom"]: round(e["note"], 3) for e in essais}
+
+    def refait(e, nom):
+        im, no = (echange(d) if e["inverse"] else d for d in (images, normales))
+        ebauches(atelier, e["cadres"], e["cams"], no, [graine], nom)
+        r = essaie(*lis_glb(atelier.fichier(f"{nom}_{graine}")), e["inverse"], {v: (m["azimut"], m["elevation"]) for v, m in e["mesures"].items()}, None)
+        r["nom"] = e["nom"]
+        return r
+
+    essais.sort(key=lambda e: -e["note"])
+    finalistes = [refait(e, f"suite_{k}") for k, e in enumerate(essais[:3])]
+    if len({e["inverse"] for e in finalistes}) == 1 and any(e["inverse"] != finalistes[0]["inverse"] for e in essais):  # l'autre sens a sa chance
+        finalistes.append(refait(next(e for e in essais if e["inverse"] != finalistes[0]["inverse"]), "suite_3"))
+    infos["repere"]["finale"] = {("echange : " if e["inverse"] else "") + e["nom"]: round(e["note"], 3) for e in finalistes}
+    mieux = max(finalistes, key=lambda e: e["note"] - .02 * e["inverse"])  # a egalite, on croit l'utilisateur
+    encore = refait(mieux, "suite_fin")
+    if encore["note"] > mieux["note"]:
+        mieux = encore
+    infos["repere"]["gagnant"] = [mieux["nom"], round(mieux["note"], 3)]
+    return mieux["inverse"], mieux["mesures"], mieux["cams"], mieux["cadres"]
+
+
 def jumelles(ebauche, images, cadres, cams):
     """Objet symetrique dont un seul cote est photographie : la meme photo retournee montre l'autre. Ajoute ces vues (pour la
     sculpture seulement) et renvoie leurs noms."""
@@ -310,6 +388,9 @@ def choisis(notes, formes, ref):
     if formes is None:
         return max(face, key=face.get), None
     points = {s: cameras.points_surface(*lis_glb(f), 15000) for s, f in formes.items()}
+    if ref is None:  # sans Hunyuan : l'ebauche la plus proche de toutes les autres, celle qui n'a rien d'etire ni d'invente
+        ecarts = {s: np.mean([cameras.desaccord(P, Q, np.eye(3)) for k, Q in points.items() if k != s] or [(0., 0.)], 0) for s, P in points.items()}
+        return min(ecarts, key=lambda s: 50 * ecarts[s][0] + ecarts[s][1]), ecarts
     for P in points.values():  # toutes les ebauches sont dans le meme repere : une seule pose suffit
         ecart, R = cameras.superpose(P, ref)
         if ecart < ECART_MAX:
@@ -336,7 +417,7 @@ def finition(brut, cadres, cams, cadres_plus, cams_plus, reliefs, ref, profondeu
     if len(cadres) == 1:
         V, F = lis_glb(brut)
         P, cam, cadre = cameras.points_surface(V, F, 40000), cams["front"], cadres["front"]
-        ecart, R = cameras.superpose(P, ref)
+        ecart, R = (1., None) if ref is None else cameras.superpose(P, ref)
         if ecart < ECART_MAX:
             m, _, z = silhouette(V, F, cam)
             k = m & cadre.masque(512) & (profondeur_photo > 0)
@@ -352,8 +433,9 @@ def finition(brut, cadres, cams, cadres_plus, cams_plus, reliefs, ref, profondeu
             redresse, indices = cameras.redresse(P, R)
             infos["pose"] = f"ecart {ecart:.4f}, {indices}"
         else:  # la photo fait foi : le modele reste tourne comme elle, juste mis d'aplomb
-            redresse, indices = cameras.redresse(P, np.eye(3))
-            infos["pose"] = f"forme rapide trop differente (ecart {ecart:.4f}), {indices}"
+            bascule = cameras.debout(P)[0]  # photo prise d'un peu haut : l'objet penche vers l'appareil
+            redresse, indices = cameras.redresse(P, cameras.rotation(0, bascule), lacet=40)
+            infos["pose"] = f"bascule {bascule:.1f} deg, " + indices
     tache = os.path.join(travail, "tache.json")
     with open(tache, "w", encoding="utf-8") as f:
         json.dump({"modele": brut, "vues": vues, "sortie": sortie, "raft": os.path.join(MODELES, "raft"),
@@ -439,14 +521,14 @@ def photos_des_fentes(cadres, cams, reliefs, chemin, cote=1024):
 def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, texture=4096, suivi=lambda part, texte: None, travail=None,
              reglages=None, appareils=None, arret_si_inverse=False):
     """images : {vue: image detouree (RGBA)}, avec au moins "front" ; les autres noms sont dans cameras.VUES.
-    reference : maillage trimesh de Hunyuan3D-2 (repere GLB), pour la pose de l'objet.
+    reference : maillage trimesh de Hunyuan3D-2 (repere GLB), pour la pose de l'objet. None : Pixal3D se passe de lui (voir repere).
     sortie : fichier GLB a ecrire. Renvoie un dictionnaire de mesures.
     appareils : {vue: position exacte de l'appareil photo}, si on la connait (cf. liens.py).
     arret_si_inverse : leve CotesInverses si gauche et droite sont echangees, pour que l'appelant refasse la reference."""
     t0, infos, garde = time.time(), {"temps": {}}, travail is not None
     travail = travail or tempfile.mkdtemp(prefix="photofacette_fidelite_")
     note = lambda nom, t: infos["temps"].__setitem__(nom, round(time.time() - t, 1))
-    ref = cameras.points_surface(cameras.vers_pixal(reference.vertices), np.asarray(reference.faces), 40000)
+    ref = None if reference is None else cameras.points_surface(cameras.vers_pixal(reference.vertices), np.asarray(reference.faces), 40000)
     toutes = {v: images[v].convert("RGBA") for v in cameras.VUES if v in images}
     images = dict([(v, im) for v, im in toutes.items() if v not in ("top", "bottom")][:SCULPTE])
     autres = {v: im for v, im in toutes.items() if v not in images}
@@ -474,8 +556,13 @@ def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, tex
                 cadres = {"front": Cadre(images["front"])}
                 cams = {"front": pixal3d.de_face(cadres["front"].champ(focales["front"]))}
             else:  # d'abord sur la forme rapide, puis sur une premiere ebauche, bien plus proche des images
-                infos["mesures"], cams, cadres = cale(ref, images, focales)
-                if any("left" in v or "right" in v for v in images):  # "gauche" : celle de l'objet ou la mienne ? les contours tranchent
+                if ref is None:
+                    infos["cotes_echanges"], infos["mesures"], cams, cadres = repere(a, images, focales, normales, graine, infos)
+                    if infos["cotes_echanges"]:
+                        images, focales, normales, profondeurs, autres = (echange(d) for d in (images, focales, normales, profondeurs, autres))
+                else:
+                    infos["mesures"], cams, cadres = cale(ref, images, focales)
+                if ref is not None and any("left" in v or "right" in v for v in images):  # "gauche" : celle de l'objet ou la mienne ? les contours tranchent
                     images2, focales2 = echange(images), echange(focales)
                     essai = cale(ref, images2, focales2)
                     infos["cotes_echanges"] = bool(contour(essai[0]) > contour(infos["mesures"]) + .02)
@@ -559,7 +646,7 @@ def fabrique(images, reference, sortie, graine=0, essais=None, faces=400000, tex
 
             t = time.time()
             suivi(.3, tr("Sculpture en haute definition", "Sculpting in high definition"))
-            ecart, (k, R, d) = cameras.pose(cameras.points_surface(*lis_glb(formes[choix]), 15000), ref)
+            ecart, (k, R, d) = (1., (1., np.eye(3), 0.)) if ref is None else cameras.pose(cameras.points_surface(*lis_glb(formes[choix]), 15000), ref)
             if ecart < ECART_MAX:  # la reference dira si un creux de la sculpture doit etre rempli
                 np.savez(os.path.join(a.entrees, pixal3d.REFERENCE), f=np.asarray(reference.faces),
                          v=cameras.vers_glb((cameras.vers_pixal(reference.vertices) - d) / k @ R).astype(np.float32))

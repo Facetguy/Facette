@@ -109,16 +109,16 @@ def _cherche(P, c, az0, el0, D, tours=9, essais=128, large=1.):
     return mieux
 
 
-def mesure(points, images, focales=None, attendu=None, distances=(1.3, 1.6, 2.0, 2.6, 3.4, 4.6, 7.0), dev="cuda"):
+def mesure(points, images, focales=None, attendu=None, distances=(1.3, 1.6, 2.0, 2.6, 3.4, 4.6, 7.0), dev="cuda", large=None):
     """points : surface de la forme de reference, de taille 1 et centree ; images : {vue: image detouree}.
     focales : focale de chaque image en pixels, estimee par MoGe : departage les distances quand le contour ne suffit pas.
-    attendu : {vue: (azimut, elevation)} si on les connait deja a peu pres (la recherche est alors plus serree).
+    attendu : {vue: (azimut, elevation)} si on les connait deja a peu pres (la recherche est alors plus serree, sauf si large = 1).
     Renvoie {vue: (azimut, elevation, distance, contour)} et le cadrage de chaque image, en unites de l'objet."""
     P = torch.tensor(points, dtype=torch.float32, device=dev)
     cs = {v: _Contour(im, dev) for v, im in images.items()}
     essais = {}
     for D in distances:  # meme distance pour toutes les vues : la perspective se voit surtout ensemble
-        essais[D] = {v: _cherche(P, c, *(attendu[v] if attendu else NOMINAL[v][0]), D, large=.5 if attendu else 1.) for v, c in cs.items()}
+        essais[D] = {v: _cherche(P, c, *(attendu[v] if attendu else NOMINAL[v][0]), D, large=large or (.5 if attendu else 1.)) for v, c in cs.items()}
     notes = {d: np.mean([r[0] for r in e.values()]) for d, e in essais.items()}
     if focales:  # distance d'apres MoGe = focale / pixels par unite
         for d, e in essais.items():
@@ -320,13 +320,30 @@ def _symetrie(P, dense, tours=40):
     return min(r, key=lambda z: z[0] + 5e-5 * z[2])  # a symetrie egale, le plan le plus proche de l'axe attendu
 
 
-def redresse(A, R, n=4000):
+def debout(P, mini=-40, maxi=15):
+    """Bascule (degres) qui pose l'objet a plat, sans forme de reference : une photo prise d'un peu haut donne un objet penche vers
+    l'appareil. Bien pose, il touche le sol en plusieurs endroits eloignes. Renvoie (bascule, note) ; bascule 0 si rien n'est net."""
+    notes, L = [], np.arange(mini, maxi + .1, .5)
+    for b in L:
+        X = P @ rotation(0, b).T
+        h, l, p = np.ptp(X[:, 2]), np.ptp(X[:, 0]), np.ptp(X[:, 1])
+        bas = X[X[:, 2] < X[:, 2].min() + .015 * h]
+        cases = len(np.unique(np.floor(bas[:, :2] / (max(l, p) / 40)).astype(int), axis=0))
+        notes.append((np.ptp(bas[:, 0]) / l * np.ptp(bas[:, 1]) / p, cases))
+    notes = np.array(notes)
+    note = notes[:, 0] + .3 * notes[:, 1] / notes[:, 1].max()
+    i = int(np.argmax(note))
+    net = notes[i, 0] > .2 and 0 < i < len(L) - 1
+    return (float(L[i]) if net else 0.), float(notes[i, 0])
+
+
+def redresse(A, R, n=4000, lacet=15):
     """Affine la pose : symetrie gauche-droite (lacet, roulis), puis appuis au sol (bascule). Garde R quand l'objet n'en a pas."""
     g = np.random.default_rng(0)
     P = A @ R.T
     taille, fait = np.ptp(P, 0).max(), []
     ecart, plan, angle = _symetrie(P[g.choice(len(A), min(n, len(A)), replace=False)], P)
-    if ecart < .012 * taille and angle < 15 and abs(plan[2]) < .25:
+    if ecart < .012 * taille and angle < lacet and abs(plan[2]) < .25:
         x = plan
         y = np.array([0., 1, 0]) - x[1] * x
         y /= np.linalg.norm(y)

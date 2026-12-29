@@ -11,7 +11,7 @@ def _comfyui(nom):
 
 
 MODELES = os.environ.get("PHOTOFACETTE_MODELES", os.path.join(ICI, "modeles"))        # poids telecharges : prevoir environ 60 Go
-HUNYUAN = os.environ.get("PHOTOFACETTE_HUNYUAN", os.path.join(ICI, "Hunyuan3D-2"))    # code de Tencent, non fourni : voir README.md
+HUNYUAN = os.environ.get("PHOTOFACETTE_HUNYUAN", os.path.join(ICI, "Hunyuan3D-2"))    # code de Tencent, facultatif et non fourni : voir README.md
 COMFYUI = os.environ.get("PHOTOFACETTE_COMFYUI", _comfyui("ComfyUI"))
 DIRECT3D = os.environ.get("PHOTOFACETTE_DIRECT3D", _comfyui("ComfyUI-direct3d"))
 POIDS_DIRECT3D = os.path.join(MODELES, "direct3d")

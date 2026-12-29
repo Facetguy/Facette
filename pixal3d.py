@@ -19,6 +19,8 @@ import time
 import urllib.error
 import urllib.request
 
+from PIL import Image
+
 import chemins
 from langue import tr
 
@@ -30,10 +32,11 @@ RAPIDES = os.path.join(chemins.DONNEES, "poids-rapides")
 # Deux versions de Pixal3D. Avec une seule image, "plusieurs" etire souvent l'objet en profondeur ou invente des morceaux :
 # "une" est meilleure sur 7 images nouvelles sur 9 (les objets de demonstration connus ne montraient pas la difference).
 PIXAL3D = {"une": "pixal3d_int8_convrot.safetensors", "plusieurs": "pixal3d_multiview_int8_convrot.safetensors"}
-MOGE = "moge_3_vitl_fp16.safetensors"
+MOGE = "moge_1_vitl_fp16.safetensors"  # la version 1 est sous licence MIT ; les suivantes sont non commerciales
+DETOURAGE = "birefnet.safetensors"  # BiRefNet, licence MIT
 FICHIERS = [*(("diffusion_models", f) for f in PIXAL3D.values()), ("clip_vision", "dino_v3_L_naf_fp32.safetensors"),
             ("vae", "trellis_2_shape_vae_bf16.safetensors"), ("vae", "trellis_2_texture_vae_bf16.safetensors"),
-            ("geometry_estimation", MOGE)]
+            ("geometry_estimation", MOGE), ("background_removal", DETOURAGE)]
 PHOTOS = "photos.npz"  # images et cameras, pour savoir quelles fentes de la sculpture combler (fentes.py)
 REFERENCE = "reference.npz"  # forme de Hunyuan3D-2 posee sur l'ebauche, dans le dossier d'entree de l'atelier
 
@@ -212,6 +215,31 @@ def g_mesures(images):
         g[f"s_{v}"] = n("SaveImage", images=[f"n_{v}", 0], filename_prefix=f"normales_{v}")
         g[f"p_{v}"] = n("PhotofacetteProfondeur", moge_geometry=[f"g_{v}", 0], nom=f"profondeur_{v}")
     return g
+
+
+def g_detourage(images):
+    """L'objet, sans son arriere-plan : un masque par image (blanc = objet), enregistre dans detoure_<vue>."""
+    g = {"fond": n("LoadBackgroundRemovalModel", bg_removal_name=DETOURAGE)}
+    for v, f in images.items():
+        g[f"i_{v}"] = n("LoadImage", image=f)
+        g[f"m_{v}"] = n("RemoveBackground", bg_removal_model=["fond", 0], image=[f"i_{v}", 0])
+        g[f"b_{v}"] = n("MaskToImage", mask=[f"m_{v}", 0])
+        g[f"s_{v}"] = n("SaveImage", images=[f"b_{v}", 0], filename_prefix=f"detoure_{v}")
+    return g
+
+
+def detoure(images):
+    """images : {vue: image}. Renvoie les memes avec un fond transparent."""
+    with Atelier() as a:
+        for v, im in images.items():
+            im.convert("RGB").save(os.path.join(a.entrees, f"photo_{v}.png"))
+        a.calcule(g_detourage({v: f"photo_{v}.png" for v in images}))
+        r = {}
+        for v, im in images.items():
+            r[v] = im.convert("RGB")
+            with Image.open(a.fichier(f"detoure_{v}")) as masque:
+                r[v].putalpha(masque.convert("L").resize(im.size, Image.BILINEAR))
+    return r
 
 
 def g_reliefs(images):

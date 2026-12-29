@@ -1,4 +1,4 @@
-"""Les poids de Hunyuan3D-2 et du detourage : ou ils sont ranges, et comment ils sont telecharges. A importer avant huggingface_hub et rembg."""
+"""Ou sont ranges les poids, et comment ceux de Hunyuan3D-2 (facultatif) sont telecharges. A importer avant huggingface_hub et rembg."""
 import os
 import time
 
@@ -12,7 +12,6 @@ os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
 UNE_VUE = ("tencent/Hunyuan3D-2", "hunyuan3d-dit-v2-0")
 PLUSIEURS_VUES = ("tencent/Hunyuan3D-2mv", "hunyuan3d-dit-v2-mv")
-DETOURAGE = "bria-rmbg"
 
 
 def telecharge(depot, motifs, sauf=None):
@@ -36,8 +35,3 @@ def telecharge(depot, motifs, sauf=None):
 def forme(cle):
     """Le dossier d'un modele de forme. Sans filtre, le code de Tencent telechargerait aussi plusieurs copies inutiles des memes poids."""
     return telecharge(cle[0], [f"{cle[1]}/config.yaml", f"{cle[1]}/model.fp16.safetensors"])
-
-
-def detourage():
-    from rembg.sessions import sessions
-    return sessions[DETOURAGE].download_models()

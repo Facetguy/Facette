@@ -1,9 +1,9 @@
 """
 Photofacette : image -> modele 3D (100% local, gratuit)
-Moteur : Hunyuan3D-2 / 2mv (Tencent) + FlashVDM.
+Moteur : Pixal3D (mode "Fidelite maximale"). Hunyuan3D-2 (Tencent) est facultatif : s'il est installe a la main, des modes rapides s'ajoutent.
 Lancement : double-clic sur Photofacette.exe, ou sur Lancer.bat pour voir les messages  (ou: venv\\Scripts\\python app.py)
 
-Optimisations :
+Optimisations des modes rapides (Hunyuan3D-2) :
   - FlashVDM (decodage du volume ~25x plus rapide) sur tous les modeles
   - Qualite = 30 etapes (au lieu de 50, difference invisible), Rapide = Turbo 5 etapes
   - modele construit directement sur le GPU en fp16 (chargement 3x plus rapide)
@@ -13,13 +13,13 @@ Optimisations :
   - textures : Hunyuan3D-Paint turbo ; rasteriseur en PyTorch pur (rasteriseur.py), sans compilation
 
 Qualite :
-  - detourage precis (bria-rmbg) : u2net effacait des parties fines (lame d'epee...)
+  - detourage precis (BiRefNet) : u2net effacait des parties fines (lame d'epee...)
   - toutes les vues fournies servent aussi aux couleurs, pas seulement la vue avant
   - etape "anti-reflets" de Tencent facultative : elle effacait le metal et les motifs fins
   - vues de texture agrandies par IA (agrandisseur.py) au lieu d'etre etirees
   - GLB avec normales lissees (pas de facettes) et matiere non metallique (couleurs non assombries)
   - mode "Fidelite maximale" (fidelite.py) : forme Pixal3D calee sur l'image, puis vraies couleurs de l'image
-    reportees dessus. Utilise le ComfyUI installe sur ce PC, sans rien y modifier ; mode cache s'il est absent.
+    reportees dessus. Utilise le ComfyUI installe sur ce PC, sans rien y modifier.
   - ce mode accepte jusqu'a 10 vues (diagonales, dessus, dessous), grave les details des images dans la surface et rend
     pareils les deux cotes d'un objet symetrique (relief.py)
   - photos automatiques a partir d'un lien Sketchfab ou d'un fichier 3D (liens.py)
@@ -45,10 +45,8 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 MODELS_DIR = chemins.MODELES
 # torch rend aussitot a Windows la memoire des modeles deplaces (sinon l'appli garde ~6 Go pour rien) ; a poser avant son import
 os.environ.setdefault("MIMALLOC_PURGE_DELAY", "0")
-if not os.path.isdir(os.path.join(chemins.HUNYUAN, "hy3dgen")):
-    sys.exit(tr(f"Hunyuan3D-2 est introuvable dans {chemins.HUNYUAN}. Il n'est pas fourni avec Photofacette : voir README.fr.md",
-                f"Hunyuan3D-2 was not found in {chemins.HUNYUAN}. It does not come with Photofacette: see README.md"))
-sys.path.insert(0, chemins.HUNYUAN)
+# Hunyuan3D-2 est facultatif : il ne sert qu'aux modes rapides, et sa licence exclut certains pays (voir README.fr.md)
+AVEC_HUNYUAN = os.path.isdir(os.path.join(chemins.HUNYUAN, "hy3dgen"))
 
 import torch  # importe avant onnxruntime : fournit les DLL CUDA a rembg
 import gradio as gr
@@ -57,18 +55,19 @@ import trimesh
 from PIL import Image
 from rembg import new_session, remove
 
-from hy3dgen.shapegen import pipelines as shape_pipelines
-from hy3dgen.shapegen import (Hunyuan3DDiTFlowMatchingPipeline, FaceReducer,
-                              FloaterRemover, DegenerateFaceRemover)
-
-try:  # rasteriseur compile de Tencent (optionnel) ; sinon equivalent PyTorch pur, sans compilation
-    import custom_rasterizer  # noqa: F401
-except ImportError:
-    import rasteriseur
-    sys.modules["custom_rasterizer"] = rasteriseur
-from hy3dgen.texgen import Hunyuan3DPaintPipeline, pipelines as texgen_pipelines
-from hy3dgen.texgen.differentiable_renderer import mesh_render
-from hy3dgen.texgen.utils.dehighlight_utils import Light_Shadow_Remover
+if AVEC_HUNYUAN:
+    sys.path.insert(0, chemins.HUNYUAN)
+    from hy3dgen.shapegen import pipelines as shape_pipelines
+    from hy3dgen.shapegen import (Hunyuan3DDiTFlowMatchingPipeline, FaceReducer,
+                                  FloaterRemover, DegenerateFaceRemover)
+    try:  # rasteriseur compile de Tencent (optionnel) ; sinon equivalent PyTorch pur, sans compilation
+        import custom_rasterizer  # noqa: F401
+    except ImportError:
+        import rasteriseur
+        sys.modules["custom_rasterizer"] = rasteriseur
+    from hy3dgen.texgen import Hunyuan3DPaintPipeline, pipelines as texgen_pipelines
+    from hy3dgen.texgen.differentiable_renderer import mesh_render
+    from hy3dgen.texgen.utils.dehighlight_utils import Light_Shadow_Remover
 from agrandisseur import VuesAgrandies
 from comblement import meshVerticeInpaint
 import affinage
@@ -77,7 +76,6 @@ import impression
 import liens
 import polissage
 import pixal3d
-mesh_render.meshVerticeInpaint = meshVerticeInpaint  # comblement.py : plus rapide
 
 OUTPUT_DIR = os.path.join(ROOT, "sorties")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -90,17 +88,20 @@ torch.backends.cuda.matmul.allow_tf32 = True
 torch.backends.cudnn.allow_tf32 = True
 torch.backends.cudnn.benchmark = True
 
-# Mode -> (modele 1 vue, modele multi-vues, etapes par defaut)
+# Mode -> (modele 1 vue, modele multi-vues, etapes par defaut) ; ces modes rapides demandent Hunyuan3D-2
 QUALITE = tr("Qualite (~4 a 7 min)", "Quality (~4 to 7 min)")
 MODES = {
     QUALITE: (modeles.UNE_VUE, modeles.PLUSIEURS_VUES, 30),
     tr("Rapide (~3 a 6 min)", "Fast (~3 to 6 min)"): (("tencent/Hunyuan3D-2", "hunyuan3d-dit-v2-0-turbo"),
                                          ("tencent/Hunyuan3D-2mv", "hunyuan3d-dit-v2-mv-turbo"), 5),
 }
-FIDELITE = tr("Fidelite maximale (~8 a 20 min)", "Maximum fidelity (~8 to 20 min)")  # la forme "Qualite" y sert de repere, Pixal3D fait le modele final
+FIDELITE = tr("Fidelite maximale (~8 a 20 min)", "Maximum fidelity (~8 to 20 min)")  # Pixal3D fait tout le modele, sans Hunyuan3D-2
 if DEVICE == "cuda" and not pixal3d.manque():
-    MODES = {FIDELITE: MODES[QUALITE], **MODES}
+    MODES = {FIDELITE: MODES[QUALITE], **(MODES if AVEC_HUNYUAN else {})}
 else:
+    if not AVEC_HUNYUAN:
+        sys.exit(tr("Photofacette ne peut rien creer sur ce PC : ", "Photofacette cannot make anything on this PC: ")
+                 + (pixal3d.manque() or tr("pas de carte graphique CUDA", "no CUDA graphics card")))
     print(tr("[!] Mode \"Fidelite maximale\" indisponible : ", "[!] \"Maximum fidelity\" mode unavailable: ")
           + (pixal3d.manque() or tr("pas de carte graphique CUDA", "no CUDA graphics card")))
 DEFAULT_MODE = list(MODES)[0]
@@ -125,10 +126,12 @@ def counted(fn):
     return run
 
 
-_cache: "OrderedDict[tuple, Hunyuan3DDiTFlowMatchingPipeline]" = OrderedDict()
+_cache = OrderedDict()  # modeles de forme de Hunyuan3D-2
 _active = {"key": None}
 _paint = {"pipe": None}
-floater, degenerate, reducer = FloaterRemover(), DegenerateFaceRemover(), FaceReducer()
+if AVEC_HUNYUAN:
+    mesh_render.meshVerticeInpaint = meshVerticeInpaint  # comblement.py : plus rapide
+    floater, degenerate, reducer = FloaterRemover(), DegenerateFaceRemover(), FaceReducer()
 
 
 class OptionalDelight:
@@ -153,7 +156,8 @@ class OptionalDelight:
             self.model.pipeline.to("cpu")
 
 
-texgen_pipelines.Light_Shadow_Remover = OptionalDelight  # utilise par Hunyuan3DPaintPipeline
+if AVEC_HUNYUAN:
+    texgen_pipelines.Light_Shadow_Remover = OptionalDelight  # utilise par Hunyuan3DPaintPipeline
 
 
 def _paint_to(device):
@@ -222,7 +226,8 @@ def build_on_gpu(config, **kwargs):
         torch.set_default_dtype(before)
 
 
-_build, shape_pipelines.instantiate_from_config = shape_pipelines.instantiate_from_config, build_on_gpu
+if AVEC_HUNYUAN:
+    _build, shape_pipelines.instantiate_from_config = shape_pipelines.instantiate_from_config, build_on_gpu
 
 
 def get_pipeline(key):
@@ -251,17 +256,20 @@ def get_pipeline(key):
 
 
 def preprocess(views: dict, force_rembg: bool) -> dict:
-    """Detoure les vues qui ne le sont pas deja. bria-rmbg est precis mais demande ~9 Go de VRAM : le modele
-    3D lui laisse la place (retour en RAM), puis la session est fermee. S'il echoue (VRAM prise par un jeu
-    par exemple), u2net prend le relais."""
+    """Detoure les vues qui ne le sont pas deja, avec BiRefNet (licence MIT) dans ComfyUI. S'il manque ou echoue
+    (VRAM prise par un jeu par exemple), u2net prend le relais."""
     todo = [k for k, v in views.items() if force_rembg or v.mode != "RGBA" or v.getextrema()[3][0] >= 250]
     cut = {}
-    for name in (modeles.DETOURAGE, "u2net") if todo else ():
+    for name in ("birefnet", "u2net") if todo else ():
+        session = None
         try:
             release_gpu()
-            session = new_session(name, providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
-            for k in todo:
-                cut[k] = remove(views[k].convert("RGB"), session=session, bgcolor=[255, 255, 255, 0])
+            if name == "birefnet":
+                cut = pixal3d.detoure({k: views[k] for k in todo})
+            else:
+                session = new_session(name, providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
+                for k in todo:
+                    cut[k] = remove(views[k].convert("RGB"), session=session, bgcolor=[255, 255, 255, 0])
             break
         except Exception as e:
             print(tr(f"[!] Detourage {name} en echec : ", f"[!] Background removal with {name} failed: ") + f"{type(e).__name__}: {str(e)[:200]}")
@@ -304,11 +312,14 @@ def export_glb(mesh, path):
 
 
 def warmup():
-    """Precharge le modele par defaut et fait une generation a vide (compile les noyaux CUDA)."""
+    """Precharge le modele rapide et fait une generation a vide (compile les noyaux CUDA). La fidelite maximale n'en a pas besoin."""
+    if not AVEC_HUNYUAN:
+        print(tr("[*] Logiciel pret", "[*] Photofacette is ready"))
+        return
     try:
         with _lock:
             t = time.time()
-            dummy = Image.open(os.path.join(ROOT, "Hunyuan3D-2", "assets", "example_images",
+            dummy = Image.open(os.path.join(chemins.HUNYUAN, "assets", "example_images",
                                             "004.png")).convert("RGBA")
             dummy = preprocess({"front": dummy}, True)["front"]
             pipe = get_pipeline(MODES[DEFAULT_MODE][0])
@@ -347,48 +358,37 @@ def generate(image, left, back, right, force_rembg, mode, steps, guidance, octre
         multiview = bool(extra)
         times[tr("fond", "background")] = time.time() - t; t = time.time()
 
-        progress(0.15, desc=tr("Chargement du modele", "Loading the model"))
-        pipe = get_pipeline(MODES[mode][1 if multiview else 0])
-        times[tr("modele", "model")] = time.time() - t; t = time.time()
-
-        progress(0.3, desc=tr("Generation de la forme 3D", "Making the 3D shape"))
-
         def shape(pipe, cond):
             return pipe(image=cond, num_inference_steps=int(steps), guidance_scale=float(guidance),
                         octree_resolution=int(octree), num_chunks=200000,
                         generator=torch.Generator(DEVICE).manual_seed(int(seed)),
                         output_type="trimesh")[0]
 
-        mesh = shape(pipe, views if multiview else img)
-        times["3D"] = time.time() - t; t = time.time()
+        def quick_shape():
+            """Forme de Hunyuan3D-2 : les modes rapides, ou le secours si la fidelite maximale echoue."""
+            t = time.time()
+            progress(0.15, desc=tr("Chargement du modele", "Loading the model"))
+            pipe = get_pipeline(MODES[mode][1 if multiview else 0])
+            times[tr("modele", "model")] = time.time() - t; t = time.time()
+            progress(0.3, desc=tr("Generation de la forme 3D", "Making the 3D shape"))
+            result = shape(pipe, views if multiview else img)
+            times["3D"] = time.time() - t
+            return result
+
+        mesh = None if mode == FIDELITE else quick_shape()
 
     faithful, faithful_error, polished, unpolished = None, "", "", None
     if mode == FIDELITE:
         t = time.time()
         try:
             with _lock:
-                pipe = None
                 free_everything()
                 faithful = os.path.join(tempfile.gettempdir(), f"photofacette_fidele_{os.getpid()}.glb")
 
-                def make(first):
-                    return fidelite.fabrique(everything, degenerate(floater(mesh)), faithful, int(seed), faces=int(max_faces) or 400000,
+                measured = fidelite.fabrique(everything, None, faithful, int(seed), faces=int(max_faces) or 400000,
                                              reglages={"symetrie": bool(symmetry), "details": float(details), "affinage": bool(refine)},
-                                             appareils=liens.connus(everything, cameras), arret_si_inverse=first,
-                                             suivi=lambda part, texte: progress(0.4 + 0.55 * part, desc=texte))
-
-                try:
-                    measured = make(True)
-                except fidelite.CotesInverses:  # forme faite avec les cotes a l'envers : il peut y manquer une patte
-                    progress(0.4, desc=tr("Gauche et droite etaient inversees : la forme est refaite dans le bon sens",
-                                               "Left and right were swapped: making the shape again the right way round"))
-                    everything = fidelite.echange(everything)
-                    views = {k: v for k, v in everything.items() if k in ("front", "left", "back", "right")}
-                    extra = {k: v for k, v in views.items() if k != "front"}
-                    mesh = shape(get_pipeline(MODES[mode][1]), views)
-                    free_everything()
-                    measured = make(False)
-                    measured["cotes_echanges"] = True
+                                             appareils=liens.connus(everything, cameras),
+                                             suivi=lambda part, texte: progress(0.1 + 0.85 * part, desc=texte))
                 if polish > 0:
                     progress(0.96, desc=tr("Polissage", "Smoothing"))
                     try:  # une panne du polissage ne fait pas perdre le modele
@@ -407,10 +407,14 @@ def generate(image, left, back, right, force_rembg, mode, steps, guidance, octre
             mesh = trimesh.load(faithful, force="mesh", process=False)
             if not texture:
                 mesh.visual = trimesh.visual.ColorVisuals()
-        except Exception as e:  # on finit avec le mode "Qualite" plutot que de ne rien rendre
+        except Exception as e:
             traceback.print_exc()
             if faithful and os.path.exists(faithful):
                 os.remove(faithful)
+            if not AVEC_HUNYUAN:
+                raise gr.Error(tr("La creation a echoue : ", "Could not make the model: ") + f"{type(e).__name__}: {e}"[:300])
+            with _lock:  # on finit avec le mode "Qualite" plutot que de ne rien rendre
+                mesh = quick_shape()
             faithful, faithful_error, unpolished = None, f"{type(e).__name__}: {e}", None
         times[tr("fidelite", "fidelity")] = time.time() - t
 
@@ -640,17 +644,21 @@ def busy() -> bool:
     return bool(_tasks)
 
 
+# rappel affiche seulement si les modes rapides sont la
+HUNYUAN_FR = ("<p>Modes rapides : la licence de Hunyuan3D-2 (Tencent) exclut l'Union europeenne, le Royaume-Uni et la Coree du Sud. "
+              "Projet independant, sans lien avec Tencent.</p>") if AVEC_HUNYUAN else ""
+HUNYUAN_EN = ("<p>Quick modes: the licence of Hunyuan3D-2 (Tencent) excludes the European Union, the United Kingdom and South Korea. "
+              "Independent project, not affiliated with Tencent.</p>") if AVEC_HUNYUAN else ""
+
 with gr.Blocks(title="Photofacette") as demo:
     with open(os.path.join(ROOT, "application", "marque.svg"), encoding="utf-8") as mark:
         gr.HTML(f'<div class="photofacette">{mark.read()}<div><h1>Photofacette</h1>'
                 + tr("<p>Tes photos deviennent un modele 3D, gratuitement et sur ton PC. "
                      "Pour un bon resultat : un seul objet entier, bien eclaire, sur un fond simple.</p>"
-                     "<p>Version pour le reste du monde : la licence de Hunyuan3D-2 (Tencent) exclut l'Union europeenne, le Royaume-Uni "
-                     "et la Coree du Sud. Projet independant, sans lien avec Tencent.</p>",
+                     + HUNYUAN_FR,
                      "<p>Your photos become a 3D model, for free and on your own PC. "
                      "For a good result: one whole object, well lit, on a plain background.</p>"
-                     "<p>Version for the rest of the world: the licence of Hunyuan3D-2 (Tencent) excludes the European Union, the United Kingdom "
-                     "and South Korea. Independent project, not affiliated with Tencent.</p>") + "</div></div>")
+                     + HUNYUAN_EN) + "</div></div>")
     gr.api(busy, api_name="occupe", queue=False)
     with gr.Row():
         with gr.Column():
@@ -703,20 +711,20 @@ with gr.Blocks(title="Photofacette") as demo:
                         for k in row:
                             more.append(gr.Image(label=VIEW_NAMES[k].capitalize(), type="pil", image_mode="RGBA", format="png",
                                                  sources=["upload", "clipboard"], height=215))
-            mode = gr.Radio(list(MODES), value=DEFAULT_MODE, label="Mode",
+            mode = gr.Radio(list(MODES), value=DEFAULT_MODE, label="Mode", visible=len(MODES) > 1,
                             info=tr("Fidelite maximale : le modele est sculpte puis colore pour coller a ton image. Plus long. "
                                     "Les autres modes donnent un apercu rapide.",
                                     "Maximum fidelity: the model is sculpted, then coloured, to match your picture. Slower. "
                                     "The other modes give a quick preview.") if FIDELITE in MODES else None)
             texture = gr.Checkbox(value=True, label=tr("Textures (couleurs de l'objet)", "Textures (colours of the object)"),
                                   info=tr("Ajoute du temps de calcul ; la 1re fois, telecharge le modele de texture (~15 Go).",
-                                          "Takes longer; the first time, downloads the texture model (~15 GB)."))
+                                          "Takes longer; the first time, downloads the texture model (~15 GB).") if AVEC_HUNYUAN else None)
             with gr.Accordion(tr("Options avancees", "Advanced options"), open=False):
                 rm_bg = gr.Checkbox(label=tr("Forcer la suppression de l'arriere-plan (sinon : automatique si l'image n'est pas deja detouree)",
                                              "Always remove the background (otherwise: only if the picture still has one)"), value=False)
-                steps = gr.Slider(1, 100, value=MODES[DEFAULT_MODE][2], step=1, label=tr("Etapes de generation", "Generation steps"))
-                guidance = gr.Slider(1, 15, value=5.0, step=0.5, label=tr("Fidelite a l'image (guidance)", "Faithfulness to the picture (guidance)"))
-                octree = gr.Slider(256, 512, value=384, step=64,
+                steps = gr.Slider(1, 100, value=MODES[DEFAULT_MODE][2], step=1, visible=AVEC_HUNYUAN, label=tr("Etapes de generation", "Generation steps"))
+                guidance = gr.Slider(1, 15, value=5.0, step=0.5, visible=AVEC_HUNYUAN, label=tr("Fidelite a l'image (guidance)", "Faithfulness to the picture (guidance)"))
+                octree = gr.Slider(256, 512, value=384, step=64, visible=AVEC_HUNYUAN,
                                    label=tr("Resolution du maillage (plus haut = plus de details)", "Mesh resolution (higher = more details)"))
                 max_faces = gr.Slider(0, 400000, value=0, step=10000,
                                       label=tr("Limite de triangles (0 = automatique : 400 000 en fidelite maximale, "
@@ -724,7 +732,7 @@ with gr.Blocks(title="Photofacette") as demo:
                                                "Triangle limit (0 = automatic: 400,000 in maximum fidelity, "
                                                "100,000 with textures, otherwise none)"))
                 seed = gr.Number(value=1234, precision=0, label=tr("Graine (change-la pour une autre variante)", "Seed (change it for another variant)"))
-                delight = gr.Checkbox(value=False, label=tr("Retirer les reflets et ombres de l'image", "Remove highlights and shadows from the picture"),
+                delight = gr.Checkbox(value=False, visible=AVEC_HUNYUAN, label=tr("Retirer les reflets et ombres de l'image", "Remove highlights and shadows from the picture"),
                                       info=tr("Couleurs neutres, a re-eclairer dans un jeu. Efface le metal et les details fins. "
                                               "Sans effet en fidelite maximale.",
                                               "Neutral colours, to be lit again in a game. Erases metal and fine details. "

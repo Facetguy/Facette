@@ -1,7 +1,7 @@
 """Downloads the weights in advance / Telecharge les poids a l'avance :
-    venv\\Scripts\\python telecharger.py base         (11 GB / Go : otherwise done at the first start / sinon fait au premier demarrage)
-    venv\\Scripts\\python telecharger.py fidelite     (15 GB / Go : "Maximum fidelity", "Fidelite maximale")
+    venv\\Scripts\\python telecharger.py fidelite     (16 GB / Go : needed / necessaire)
     venv\\Scripts\\python telecharger.py relief       (5 GB / Go : finer relief / relief plus fin)
+    venv\\Scripts\\python telecharger.py base         (10 GB / Go : optional quick modes with Hunyuan3D-2 / modes rapides facultatifs)
 If a download stops, run the same command again: it goes on. / Un telechargement coupe reprend ou il en etait : relance la meme commande."""
 import os
 import sys
@@ -17,14 +17,14 @@ LOTS = {"fidelite": (pixal3d.FICHIERS, pixal3d.POIDS), "relief": (affinage.FICHI
 def depot(lot, fichier):
     if lot == "relief":
         return "Comfy-Org/Direct3D-v3"
-    return "Comfy-Org/MoGe" if fichier == pixal3d.MOGE else "Comfy-Org/Pixal3D"
+    return {pixal3d.MOGE: "Comfy-Org/MoGe", pixal3d.DETOURAGE: "Comfy-Org/BiRefNet"}.get(fichier, "Comfy-Org/Pixal3D")
 
 
 def base():
-    noms = [cle[1] for cle in (modeles.UNE_VUE, modeles.PLUSIEURS_VUES)] + [modeles.DETOURAGE]
-    for n, nom in enumerate(noms, 1):
-        print(f"[{n}/{len(noms)}] {nom}", flush=True)
-        modeles.detourage() if nom == modeles.DETOURAGE else modeles.forme((modeles.UNE_VUE, modeles.PLUSIEURS_VUES)[n - 1])
+    cles = (modeles.UNE_VUE, modeles.PLUSIEURS_VUES)
+    for n, cle in enumerate(cles, 1):
+        print(f"[{n}/{len(cles)}] {cle[1]}", flush=True)
+        modeles.forme(cle)
     print(tr("Tout est la :", "All done:"), modeles.chemins.MODELES)
 
 
